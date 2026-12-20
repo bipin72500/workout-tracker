@@ -1,0 +1,238 @@
+export type UnitPref = 'kg' | 'lbs'
+
+export type MuscleGroup =
+  | 'Chest'
+  | 'Back Width'
+  | 'Back Thickness'
+  | 'Shoulders'
+  | 'Biceps'
+  | 'Triceps'
+  | 'Quads'
+  | 'Hamstrings'
+  | 'Calves'
+  | 'Abs'
+
+export const MUSCLE_GROUPS: MuscleGroup[] = [
+  'Chest',
+  'Back Width',
+  'Back Thickness',
+  'Shoulders',
+  'Biceps',
+  'Triceps',
+  'Quads',
+  'Hamstrings',
+  'Calves',
+  'Abs',
+]
+
+export type SetType = 'warmup' | 'working' | 'drop'
+
+export type NavTab = 'workout' | 'routines' | 'progress' | 'history' | 'settings'
+
+export type Timeframe = '1M' | '3M' | '6M' | 'All'
+
+export interface Profile {
+  id: string
+  email: string | null
+  display_name: string
+  unit_pref: UnitPref
+  default_rest_seconds: number
+  rest_sound_enabled: boolean
+  rest_vibrate_enabled: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface CustomExercise {
+  id: string
+  user_id: string
+  name: string
+  muscle_group: MuscleGroup
+  equipment: string
+  default_increment_kg: number
+  notes: string | null
+  created_at: string
+}
+
+export interface RoutineExercise {
+  id: string
+  user_id: string
+  routine_id: string
+  exercise_name: string
+  muscle_group: MuscleGroup
+  target_sets: number
+  target_rep_min: number
+  target_rep_max: number
+  target_rir: number
+  is_to_failure: boolean
+  weight_increment_kg: number
+  default_rest_seconds: number
+  form_notes: string | null
+  position: number
+  created_at: string
+}
+
+export interface Routine {
+  id: string
+  user_id: string
+  name: string
+  split_name: string
+  day_order: number
+  is_rest_day: boolean
+  notes: string | null
+  is_sample: boolean
+  created_at: string
+  updated_at: string
+  exercises?: RoutineExercise[]
+}
+
+export interface SetLog {
+  id: string
+  user_id: string
+  exercise_log_id: string
+  set_number: number
+  set_type: SetType
+  weight_kg: number
+  reps: number
+  rir: number | null
+  completed: boolean
+  is_pr_weight: boolean
+  is_pr_reps: boolean
+  is_pr_e1rm: boolean
+  completed_at: string | null
+  created_at: string
+}
+
+export interface ExerciseLog {
+  id: string
+  user_id: string
+  session_id: string
+  exercise_name: string
+  muscle_group: MuscleGroup
+  position: number
+  target_rep_min: number
+  target_rep_max: number
+  target_rir: number
+  is_to_failure: boolean
+  weight_increment_kg: number
+  default_rest_seconds: number
+  form_notes: string | null
+  created_at: string
+  sets?: SetLog[]
+}
+
+export interface WorkoutSession {
+  id: string
+  user_id: string
+  routine_id: string | null
+  routine_name: string
+  started_at: string
+  ended_at: string | null
+  duration_seconds: number
+  total_volume_kg: number
+  completed_sets: number
+  pr_count: number
+  notes: string | null
+  is_sample: boolean
+  created_at: string
+  exercises?: ExerciseLog[]
+}
+
+export interface BodyweightLog {
+  id: string
+  user_id: string
+  logged_date: string
+  weight_kg: number
+  notes: string | null
+  is_sample: boolean
+  created_at: string
+}
+
+export interface ExerciseTemplate {
+  name: string
+  muscle_group: MuscleGroup
+  equipment: string
+  default_increment_kg: number
+  notes?: string
+  isCustom?: boolean
+  customId?: string
+}
+
+/* Active (in-progress) workout draft stored in memory + sessionStorage sync queue */
+export interface ActiveSetDraft {
+  id: string
+  set_number: number
+  set_type: SetType
+  weight_kg: number
+  reps: number
+  rir: number | null
+  completed: boolean
+  is_pr_weight: boolean
+  is_pr_reps: boolean
+  is_pr_e1rm: boolean
+  completed_at: string | null
+  previous?: {
+    weight_kg: number
+    reps: number
+    rir: number | null
+  } | null
+}
+
+export interface ActiveExerciseDraft {
+  id: string
+  exercise_name: string
+  muscle_group: MuscleGroup
+  target_sets: number
+  target_rep_min: number
+  target_rep_max: number
+  target_rir: number
+  is_to_failure: boolean
+  weight_increment_kg: number
+  default_rest_seconds: number
+  form_notes: string | null
+  sets: ActiveSetDraft[]
+}
+
+export interface ActiveWorkoutDraft {
+  sessionId: string
+  routine_id: string | null
+  routine_name: string
+  started_at: string
+  notes: string
+  exercises: ActiveExerciseDraft[]
+  pendingSync: boolean
+  lastModifiedAt: string
+}
+
+/* Progression Engine output */
+export type ProgressionStatus = 'increase' | 'push_reps' | 'hold' | 'fatigue' | 'baseline'
+
+export interface ProgressionRecommendation {
+  status: ProgressionStatus
+  headline: string
+  message: string
+  suggestedWeightKg: number | null
+  suggestedReps: number
+  hasFatigueAlert: boolean
+  fatigueMessage: string | null
+  lastSessionDate: string | null
+  lastTopSet: { weight_kg: number; reps: number; rir: number | null; e1rm: number } | null
+  bestWeightKg: number
+  bestE1rmKg: number
+  bestRepsByWeight: Record<string, number>
+}
+
+export interface SessionSummaryResult {
+  sessionId: string
+  routineName: string
+  durationSeconds: number
+  totalVolumeKg: number
+  completedSets: number
+  prAchievements: Array<{
+    exerciseName: string
+    kind: 'Weight PR' | 'Rep PR' | 'e1RM PR'
+    detail: string
+  }>
+  progressionWins: string[]
+  savedOfflineQueued: boolean
+}

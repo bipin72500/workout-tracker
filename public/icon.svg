@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" rx="112" fill="#09090B"/>
+  <rect x="24" y="24" width="464" height="464" rx="92" stroke="#23232A" stroke-width="6"/>
+  <!-- Minimalist dumbbell + upward progression pulse -->
+  <rect x="116" y="180" width="44" height="152" rx="14" fill="#F4F4F5"/>
+  <rect x="76" y="212" width="32" height="88" rx="10" fill="#A1A1AA"/>
+  <rect x="352" y="180" width="44" height="152" rx="14" fill="#F4F4F5"/>
+  <rect x="404" y="212" width="32" height="88" rx="10" fill="#A1A1AA"/>
+  <rect x="160" y="240" width="192" height="32" rx="8" fill="#10B981"/>
+  <!-- Subtle progression chevron -->
+  <path d="M220 156L256 120L292 156" stroke="#10B981" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -1,0 +1,366 @@
+import { useState } from 'react'
+import {
+  Database,
+  Download,
+  FileSpreadsheet,
+  LogOut,
+  Moon,
+  Sparkles,
+  Sun,
+  Trash2,
+  User,
+  Volume2,
+  Vibrate,
+} from 'lucide-react'
+import { useAuth } from '../contexts/AuthContext'
+import { useTheme } from '../contexts/ThemeContext'
+import { useToast } from '../contexts/ToastContext'
+import { exportBackupJson, exportLogsCsv } from '../lib/exportUtils'
+import type {
+  BodyweightLog,
+  CustomExercise,
+  Routine,
+  UnitPref,
+  WorkoutSession,
+} from '../types/database'
+
+interface SettingsPageProps {
+  routines: Routine[]
+  customExercises: CustomExercise[]
+  sessions: WorkoutSession[]
+  bodyweightLogs: BodyweightLog[]
+  onSeedSampleData: () => Promise<void>
+  onClearSampleData: () => Promise<void>
+}
+
+export function SettingsPage({
+  routines,
+  customExercises,
+  sessions,
+  bodyweightLogs,
+  onSeedSampleData,
+  onClearSampleData,
+}: SettingsPageProps) {
+  const { user, profile, patchProfile, signOut } = useAuth()
+  const { theme, setTheme } = useTheme()
+  const { showToast } = useToast()
+
+  const [displayName, setDisplayName] = useState(profile?.display_name ?? '')
+  const [savingName, setSavingName] = useState(false)
+  const [seeding, setSeeding] = useState(false)
+  const [clearing, setClearing] = useState(false)
+
+  const unit: UnitPref = profile?.unit_pref ?? 'kg'
+  const sampleCount =
+    sessions.filter((s) => s.is_sample).length +
+    routines.filter((r) => r.is_sample).length +
+    bodyweightLogs.filter((b) => b.is_sample).length
+
+  const handleSaveName = async () => {
+    setSavingName(true)
+    try {
+      await patchProfile({ display_name: displayName.trim() || 'Athlete' })
+      showToast('Display name saved', 'success')
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to save name.', 'error')
+    } finally {
+      setSavingName(false)
+    }
+  }
+
+  const handleUnitChange = async (next: UnitPref) => {
+    try {
+      await patchProfile({ unit_pref: next })
+      showToast(`Switched units to ${next.toUpperCase()}`, 'success')
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not update unit preference.', 'error')
+    }
+  }
+
+  const handleRestDefaultChange = async (seconds: number) => {
+    try {
+      await patchProfile({ default_rest_seconds: seconds })
+      showToast(`Default rest timer set to ${seconds}s`, 'success')
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not update default rest timer.', 'error')
+    }
+  }
+
+  const handleSeed = async () => {
+    setSeeding(true)
+    try {
+      await onSeedSampleData()
+      showToast('Seeded 3 weeks of Push/Pull/Legs sample data into Supabase!', 'success')
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to seed sample data.', 'error')
+    } finally {
+      setSeeding(false)
+    }
+  }
+
+  const handleClearSample = async () => {
+    setClearing(true)
+    try {
+      await onClearSampleData()
+      showToast('Sample data cleared. Your real workouts remain untouched.', 'info')
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to clear sample data.', 'error')
+    } finally {
+      setClearing(false)
+    }
+  }
+
+  return (
+    <div className="space-y-5">
+      <header>
+        <h1 className="text-2xl font-bold tracking-tight">Settings</h1>
+        <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>
+          Preferences, cloud backups, sample test data, and account controls.
+        </p>
+      </header>
+
+      {/* Account */}
+      <section className="surface-card space-y-4 p-4 sm:p-5">
+        <div className="flex items-center gap-2">
+          <User className="h-4.5 w-4.5" style={{ color: 'var(--accent-emerald)' }} aria-hidden="true" />
+          <h2 className="text-base font-bold">Account</h2>
+        </div>
+
+        <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
+          Signed in as <strong style={{ color: 'var(--text-primary)' }}>{user?.email}</strong>
+        </div>
+
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <input
+            type="text"
+            value={displayName}
+            onChange={(e) => setDisplayName(e.target.value)}
+            placeholder="Your display name"
+            aria-label="Display name"
+            className="min-h-[44px] flex-1 rounded-xl border px-3.5 text-sm"
+            style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+          />
+          <button
+            type="button"
+            disabled={savingName}
+            onClick={handleSaveName}
+            className="min-h-[44px] rounded-xl px-5 text-sm font-semibold text-white disabled:opacity-60"
+            style={{ backgroundColor: 'var(--accent-emerald)' }}
+          >
+            {savingName ? 'Saving...' : 'Save Name'}
+          </button>
+        </div>
+      </section>
+
+      {/* Training & Appearance Preferences */}
+      <section className="surface-card space-y-4 p-4 sm:p-5">
+        <h2 className="text-base font-bold">Preferences</h2>
+
+        {/* Units */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-sm font-medium">Weight Unit</p>
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              Stored canonically in kg; converts all logs &amp; charts seamlessly.
+            </p>
+          </div>
+          <div className="inline-flex rounded-xl border p-1" style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-subtle)' }}>
+            {(['kg', 'lbs'] as const).map((u) => (
+              <button
+                key={u}
+                type="button"
+                onClick={() => handleUnitChange(u)}
+                aria-pressed={unit === u}
+                className="min-h-[38px] min-w-[54px] rounded-lg px-3 text-xs font-bold uppercase transition"
+                style={
+                  unit === u
+                    ? { backgroundColor: 'var(--accent-emerald)', color: '#FFFFFF' }
+                    : { color: 'var(--text-secondary)' }
+                }
+              >
+                {u}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Theme */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4" style={{ borderColor: 'var(--border-subtle)' }}>
+          <div>
+            <p className="text-sm font-medium">Appearance</p>
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              High-contrast obsidian dark mode or crisp light mode.
+            </p>
+          </div>
+          <div className="inline-flex rounded-xl border p-1" style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-subtle)' }}>
+            <button
+              type="button"
+              onClick={() => setTheme('dark')}
+              aria-pressed={theme === 'dark'}
+              className="flex min-h-[38px] items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition"
+              style={
+                theme === 'dark'
+                  ? { backgroundColor: 'var(--bg-surface-elevated)', color: 'var(--text-primary)' }
+                  : { color: 'var(--text-muted)' }
+              }
+            >
+              <Moon className="h-3.5 w-3.5" aria-hidden="true" />
+              Dark
+            </button>
+            <button
+              type="button"
+              onClick={() => setTheme('light')}
+              aria-pressed={theme === 'light'}
+              className="flex min-h-[38px] items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition"
+              style={
+                theme === 'light'
+                  ? { backgroundColor: 'var(--bg-surface-elevated)', color: 'var(--text-primary)' }
+                  : { color: 'var(--text-muted)' }
+              }
+            >
+              <Sun className="h-3.5 w-3.5" aria-hidden="true" />
+              Light
+            </button>
+          </div>
+        </div>
+
+        {/* Rest timer defaults */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4" style={{ borderColor: 'var(--border-subtle)' }}>
+          <div>
+            <p className="text-sm font-medium">Default Rest Timer</p>
+            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+              Used for newly added exercises.
+            </p>
+          </div>
+          <select
+            value={profile?.default_rest_seconds ?? 120}
+            onChange={(e) => handleRestDefaultChange(Number(e.target.value))}
+            aria-label="Default rest timer duration"
+            className="tabular-nums min-h-[42px] rounded-xl border px-3 text-sm font-semibold"
+            style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+          >
+            <option value={60}>60 seconds</option>
+            <option value={90}>90 seconds</option>
+            <option value={120}>120 seconds (2 min)</option>
+            <option value={150}>150 seconds (2.5 min)</option>
+            <option value={180}>180 seconds (3 min)</option>
+            <option value={240}>240 seconds (4 min)</option>
+          </select>
+        </div>
+
+        <label className="flex min-h-[44px] cursor-pointer items-center justify-between gap-3 border-t pt-4" style={{ borderColor: 'var(--border-subtle)' }}>
+          <span className="flex items-center gap-2 text-sm font-medium">
+            <Volume2 className="h-4 w-4" style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
+            Rest timer audio chime
+          </span>
+          <input
+            type="checkbox"
+            checked={profile?.rest_sound_enabled ?? true}
+            onChange={(e) => patchProfile({ rest_sound_enabled: e.target.checked })}
+            className="h-5 w-5 accent-emerald-500"
+          />
+        </label>
+
+        <label className="flex min-h-[44px] cursor-pointer items-center justify-between gap-3">
+          <span className="flex items-center gap-2 text-sm font-medium">
+            <Vibrate className="h-4 w-4" style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
+            Rest timer vibration alert
+          </span>
+          <input
+            type="checkbox"
+            checked={profile?.rest_vibrate_enabled ?? true}
+            onChange={(e) => patchProfile({ rest_vibrate_enabled: e.target.checked })}
+            className="h-5 w-5 accent-emerald-500"
+          />
+        </label>
+      </section>
+
+      {/* Testing / Sample Data */}
+      <section className="surface-card space-y-3 p-4 sm:p-5">
+        <div className="flex items-center gap-2">
+          <Database className="h-4.5 w-4.5" style={{ color: 'var(--accent-emerald)' }} aria-hidden="true" />
+          <h2 className="text-base font-bold">Sample Test Data</h2>
+        </div>
+        <p className="text-xs leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+          Seed 3 weeks of realistic Push/Pull/Legs workouts, PRs, body weight entries, and an example fatigue-alert dip directly into your Supabase account to test every chart and Auto-Coach recommendation.
+        </p>
+        <div className="flex flex-col gap-2.5 sm:flex-row">
+          <button
+            type="button"
+            disabled={seeding}
+            onClick={handleSeed}
+            className="flex min-h-[46px] flex-1 items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold text-white disabled:opacity-60"
+            style={{ backgroundColor: 'var(--accent-emerald)' }}
+          >
+            <Sparkles className="h-4 w-4" aria-hidden="true" />
+            {seeding ? 'Seeding Cloud Data...' : 'Seed 3 Weeks of Sample Data'}
+          </button>
+          <button
+            type="button"
+            disabled={clearing || sampleCount === 0}
+            onClick={handleClearSample}
+            className="flex min-h-[46px] items-center justify-center gap-2 rounded-xl border px-4 text-sm font-semibold disabled:opacity-45"
+            style={{ borderColor: 'var(--border-subtle)', color: 'var(--accent-danger-text)' }}
+          >
+            <Trash2 className="h-4 w-4" aria-hidden="true" />
+            {clearing ? 'Clearing...' : `Clear Sample Data${sampleCount > 0 ? ` (${sampleCount})` : ''}`}
+          </button>
+        </div>
+      </section>
+
+      {/* Data Export */}
+      <section className="surface-card space-y-3 p-4 sm:p-5">
+        <h2 className="text-base font-bold">Data Portability</h2>
+        <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+          Download a complete snapshot of your cloud routines, workouts, sets, and body weight logs anytime.
+        </p>
+        <div className="grid gap-2.5 sm:grid-cols-2">
+          <button
+            type="button"
+            onClick={() => {
+              exportBackupJson({ unit, routines, customExercises, sessions, bodyweightLogs })
+              showToast('JSON backup downloaded', 'success')
+            }}
+            className="flex min-h-[46px] items-center justify-center gap-2 rounded-xl border px-4 text-sm font-semibold transition hover:opacity-85"
+            style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+          >
+            <Download className="h-4 w-4" aria-hidden="true" />
+            Export Backup (JSON)
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              exportLogsCsv(sessions, unit)
+              showToast('CSV workout logs downloaded', 'success')
+            }}
+            className="flex min-h-[46px] items-center justify-center gap-2 rounded-xl border px-4 text-sm font-semibold transition hover:opacity-85"
+            style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+          >
+            <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
+            Export Logs (CSV)
+          </button>
+        </div>
+      </section>
+
+      {/* Sign out */}
+      <section className="pt-1">
+        <button
+          type="button"
+          onClick={async () => {
+            await signOut()
+            showToast('Signed out', 'info')
+          }}
+          className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl border text-sm font-semibold transition hover:opacity-90"
+          style={{
+            backgroundColor: 'var(--accent-danger-soft)',
+            borderColor: 'var(--accent-danger)',
+            color: 'var(--accent-danger-text)',
+          }}
+        >
+          <LogOut className="h-4 w-4" aria-hidden="true" />
+          Sign Out
+        </button>
+      </section>
+    </div>
+  )
+}
