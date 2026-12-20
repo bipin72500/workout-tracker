@@ -2,28 +2,58 @@ export type UnitPref = 'kg' | 'lbs'
 
 export type MuscleGroup =
   | 'Chest'
+  | 'Lats'
+  | 'Mid-Back'
+  | 'Front Delts'
+  | 'Side Delts'
+  | 'Rear Delts'
+  | 'Biceps'
+  | 'Triceps'
+  | 'Forearms'
+  | 'Quads'
+  | 'Hamstrings'
+  | 'Glutes'
+  | 'Calves'
+  | 'Core'
+  | 'Traps'
+  | 'Adductors'
+  | 'Abductors'
+  | 'Full Body'
+  // Legacy values preserved for 100% backward compatibility with existing Supabase rows
   | 'Back Width'
   | 'Back Thickness'
   | 'Shoulders'
-  | 'Biceps'
-  | 'Triceps'
-  | 'Quads'
-  | 'Hamstrings'
-  | 'Calves'
   | 'Abs'
 
 export const MUSCLE_GROUPS: MuscleGroup[] = [
   'Chest',
-  'Back Width',
-  'Back Thickness',
-  'Shoulders',
+  'Lats',
+  'Mid-Back',
+  'Front Delts',
+  'Side Delts',
+  'Rear Delts',
   'Biceps',
   'Triceps',
+  'Forearms',
   'Quads',
   'Hamstrings',
+  'Glutes',
   'Calves',
-  'Abs',
+  'Core',
+  'Traps',
+  'Adductors',
+  'Abductors',
+  'Full Body',
 ]
+
+export function normalizeMuscleGroup(group: string): MuscleGroup {
+  if (group === 'Back Width') return 'Lats'
+  if (group === 'Back Thickness') return 'Mid-Back'
+  if (group === 'Shoulders') return 'Side Delts'
+  if (group === 'Abs') return 'Core'
+  if ((MUSCLE_GROUPS as string[]).includes(group)) return group as MuscleGroup
+  return 'Full Body'
+}
 
 export type SetType = 'warmup' | 'working' | 'drop'
 
@@ -154,6 +184,7 @@ export interface ExerciseTemplate {
   equipment: string
   default_increment_kg: number
   notes?: string
+  aliases?: string[]
   isCustom?: boolean
   customId?: string
 }
@@ -204,17 +235,19 @@ export interface ActiveWorkoutDraft {
   lastModifiedAt: string
 }
 
-/* Progression Engine output */
-export type ProgressionStatus = 'increase' | 'push_reps' | 'hold' | 'fatigue' | 'baseline'
+/* Gentle, scientific Progression Engine output */
+export type ProgressionStatus = 'increase' | 'push_reps' | 'steady' | 'recovery' | 'baseline'
 
 export interface ProgressionRecommendation {
   status: ProgressionStatus
   headline: string
   message: string
+  deltaLabel: string | null
+  isPositive: boolean
   suggestedWeightKg: number | null
   suggestedReps: number
-  hasFatigueAlert: boolean
-  fatigueMessage: string | null
+  hasRecoveryNote: boolean
+  recoveryNote: string | null
   lastSessionDate: string | null
   lastTopSet: { weight_kg: number; reps: number; rir: number | null; e1rm: number } | null
   bestWeightKg: number

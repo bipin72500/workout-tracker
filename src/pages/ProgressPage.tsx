@@ -5,20 +5,19 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
-  Line,
-  LineChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts'
 import { Calendar, Flame, Plus, Scale, Trash2, TrendingUp } from 'lucide-react'
+import { ExerciseProgressionChart } from '../components/ExerciseProgressionChart'
 import { useTheme } from '../contexts/ThemeContext'
 import { useToast } from '../contexts/ToastContext'
-import { calculateE1RM } from '../lib/progression'
 import { formatShortDate, formatVolume, formatWeight, fromKg, toKg, toLocalDateKey } from '../lib/units'
 import {
   MUSCLE_GROUPS,
+  normalizeMuscleGroup,
   type BodyweightLog,
   type Timeframe,
   type UnitPref,
@@ -63,7 +62,8 @@ export function ProgressPage({
   const { showToast } = useToast()
 
   const [timeframe, setTimeframe] = useState<Timeframe>('3M')
-  const [metric, setMetric] = useState<'e1rm' | 'weight' | 'volume'>('e1rm')
+  const [selectedExercise, setSelectedExercise] = useState<string>('')
+  const [showAllBw, setShowAllBw] = useState(false)
 
   // Bodyweight form
   const [bwDate, setBwDate] = useState(() => toLocalDateKey(new Date()))
@@ -78,7 +78,6 @@ export function ProgressPage({
       .sort((a, b) => new Date(a.started_at).getTime() - new Date(b.started_at).getTime())
   }, [sessions, timeframe])
 
-  // Exercise names logged in sessions
   const loggedExerciseNames = useMemo(() => {
     const names = new Set<string>()
     for (const s of sessions) {
@@ -91,49 +90,11 @@ export function ProgressPage({
     return [...names].sort((a, b) => a.localeCompare(b))
   }, [sessions])
 
-  const [selectedExercise, setSelectedExercise] = useState<string>('')
   const activeExercise =
     selectedExercise && loggedExerciseNames.includes(selectedExercise)
       ? selectedExercise
       : loggedExerciseNames[0] ?? ''
 
-  // Exercise Progression Chart data
-  const exerciseChartData = useMemo(() => {
-    if (!activeExercise) return []
-    const points: Array<{
-      date: string
-      weight: number
-      e1rm: number
-      volume: number
-    }> = []
-
-    for (const s of filteredSessions) {
-      const ex = (s.exercises ?? []).find((e) => e.exercise_name === activeExercise)
-      if (!ex) continue
-      const working = (ex.sets ?? []).filter((st) => st.completed && st.set_type === 'working' && st.reps > 0)
-      if (working.length === 0) continue
-
-      let maxWeight = 0
-      let maxE1rm = 0
-      let totalVol = 0
-      for (const st of working) {
-        if (st.weight_kg > maxWeight) maxWeight = st.weight_kg
-        const e1 = calculateE1RM(st.weight_kg, st.reps)
-        if (e1 > maxE1rm) maxE1rm = e1
-        totalVol += st.weight_kg * st.reps
-      }
-
-      points.push({
-        date: formatShortDate(s.started_at),
-        weight: Number(fromKg(maxWeight, unit).toFixed(1)),
-        e1rm: Number(fromKg(maxE1rm, unit).toFixed(1)),
-        volume: Math.round(unit === 'lbs' ? totalVol * 2.20462 : totalVol),
-      })
-    }
-    return points
-  }, [activeExercise, filteredSessions, unit])
-
-  // Weekly tonnage bar chart
   const weeklyVolumeData = useMemo(() => {
     const map = new Map<string, { week: string; volume: number; sessions: number }>()
     for (const s of filteredSessions) {
@@ -149,7 +110,6 @@ export function ProgressPage({
       .map(([, val]) => val)
   }, [filteredSessions, unit])
 
-  // Muscle group weekly working sets (average per week in timeframe, or last 7 days when enough data)
   const muscleDistributionData = useMemo(() => {
     const counts = new Map<string, number>()
     for (const m of MUSCLE_GROUPS) counts.set(m, 0)
@@ -159,19 +119,18 @@ export function ProgressPage({
       weekSet.add(getWeekStartKey(s.started_at))
       for (const ex of s.exercises ?? []) {
         const wSets = (ex.sets ?? []).filter((st) => st.completed && st.set_type === 'working').length
-        counts.set(ex.muscle_group, (counts.get(ex.muscle_group) ?? 0) + wSets)
+        const norm = normalizeMuscleGroup(ex.muscle_group)
+        counts.set(norm, (counts.get(norm) ?? 0) + wSets)
       }
     }
     const weeks = Math.max(1, weekSet.size)
     return MUSCLE_GROUPS.map((muscle) => ({
-      muscle: muscle.replace('Back Thickness', 'Back Thick').replace('Back Width', 'Back Width'),
-      fullMuscle: muscle,
+      muscle,
       setsPerWeek: Number(((counts.get(muscle) ?? 0) / weeks).toFixed(1)),
       totalSets: counts.get(muscle) ?? 0,
     })).filter((d) => d.totalSets > 0)
   }, [filteredSessions])
 
-  // 8-week consistency heatmap (56 days)
   const heatmapData = useMemo(() => {
     const setsByDate = new Map<string, number>()
     for (const s of sessions) {
@@ -193,7 +152,6 @@ export function ProgressPage({
     return days
   }, [sessions])
 
-  // Workout streak (consecutive weeks with >= 1 workout or active days)
   const streakWeeks = useMemo(() => {
     const activeWeeks = new Set(sessions.map((s) => getWeekStartKey(s.started_at)))
     let streak = 0
@@ -204,7 +162,6 @@ export function ProgressPage({
         streak += 1
         d.setDate(d.getDate() - 7)
       } else if (i === 0) {
-        // allow current week in progress
         d.setDate(d.getDate() - 7)
       } else {
         break
@@ -213,7 +170,6 @@ export function ProgressPage({
     return streak
   }, [sessions])
 
-  // Bodyweight chart
   const filteredBw = useMemo(() => {
     const cutoff = getCutoffTimestamp(timeframe)
     return bodyweightLogs
@@ -230,7 +186,7 @@ export function ProgressPage({
     e.preventDefault()
     const num = parseFloat(bwValue)
     if (!Number.isFinite(num) || num <= 0) {
-      showToast('Enter a valid body weight.', 'warning')
+      showToast('Enter a valid body weight.', 'info')
       return
     }
     setSavingBw(true)
@@ -242,7 +198,7 @@ export function ProgressPage({
       })
       setBwValue('')
       setBwNotes('')
-      showToast('Body weight saved to cloud', 'success')
+      showToast('Body weight saved', 'success')
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to save body weight.', 'error')
     } finally {
@@ -250,75 +206,38 @@ export function ProgressPage({
     }
   }
 
-  // Memoized theme-aware chart styling to avoid unnecessary Recharts re-renders
   const chartTheme = useMemo(() => {
-    const gridColor = theme === 'dark' ? '#23232A' : '#E2E4E9'
-    const axisColor = theme === 'dark' ? '#93939E' : '#5F646F'
-    const emeraldColor = theme === 'dark' ? '#10B981' : '#059669'
-    const tooltipBg = theme === 'dark' ? '#1A1A20' : '#FFFFFF'
-    const tooltipBorder = theme === 'dark' ? '#32323C' : '#CBD0D8'
-    const textColor = theme === 'dark' ? '#F4F4F5' : '#09090B'
+    const isDark = theme === 'dark'
+    const gridColor = isDark ? 'rgba(255,255,255,0.06)' : 'rgba(17,17,19,0.07)'
+    const axisColor = isDark ? '#8E8E93' : '#6C6C73'
+    const emeraldColor = isDark ? '#10B981' : '#059669'
     return {
+      isDark,
       gridColor,
-      axisColor,
       emeraldColor,
       tickStyle: { fill: axisColor, fontSize: 11 },
       tooltipStyle: {
-        backgroundColor: tooltipBg,
-        borderColor: tooltipBorder,
+        backgroundColor: isDark ? '#17171C' : '#FFFFFF',
+        borderColor: isDark ? 'rgba(255,255,255,0.12)' : 'rgba(17,17,19,0.12)',
         borderRadius: '12px',
-        color: textColor,
+        color: isDark ? '#F5F5F7' : '#111113',
         fontSize: '12px',
+        boxShadow: 'none',
       },
-      dotStyle: { r: 4, fill: emeraldColor, strokeWidth: 0 },
-      activeDotStyle: { r: 6, fill: emeraldColor },
     }
   }, [theme])
-  const { gridColor, emeraldColor, tickStyle, tooltipStyle, dotStyle, activeDotStyle } = chartTheme
-  const [showAllBw, setShowAllBw] = useState(false)
 
+  const { isDark, gridColor, emeraldColor, tickStyle, tooltipStyle } = chartTheme
   const totalTonnageInWindow = useMemo(
     () => filteredSessions.reduce((acc, s) => acc + s.total_volume_kg, 0),
     [filteredSessions]
   )
   const latestBw = bodyweightLogs[0] ?? null
 
-  const exerciseChartNode = useMemo(() => {
-    if (exerciseChartData.length === 0) {
-      return (
-        <div className="flex h-full items-center justify-center rounded-xl border border-dashed text-sm" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}>
-          Log a workout (or seed 3 weeks of sample data in Settings) to see strength trends.
-        </div>
-      )
-    }
-    return (
-      <ResponsiveContainer width="100%" height="100%">
-        <LineChart data={exerciseChartData} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
-          <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
-          <XAxis dataKey="date" tick={tickStyle} stroke={gridColor} />
-          <YAxis tick={tickStyle} stroke={gridColor} domain={['auto', 'auto']} />
-          <Tooltip
-            contentStyle={tooltipStyle}
-            formatter={(value) => [`${value} ${unit}`, metric === 'e1rm' ? 'Est. 1RM' : metric === 'weight' ? 'Top Set' : 'Total Volume']}
-          />
-          <Line
-            type="monotone"
-            dataKey={metric}
-            stroke={emeraldColor}
-            strokeWidth={2.5}
-            isAnimationActive={false}
-            dot={dotStyle}
-            activeDot={activeDotStyle}
-          />
-        </LineChart>
-      </ResponsiveContainer>
-    )
-  }, [exerciseChartData, gridColor, tickStyle, tooltipStyle, unit, metric, emeraldColor, dotStyle, activeDotStyle])
-
   const weeklyVolumeChartNode = useMemo(() => {
     if (weeklyVolumeData.length === 0) {
       return (
-        <div className="flex h-full items-center justify-center rounded-xl border border-dashed text-sm" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}>
+        <div className="flex h-full items-center justify-center rounded-xl border border-dashed text-xs" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}>
           No sessions in this timeframe.
         </div>
       )
@@ -336,8 +255,8 @@ export function ProgressPage({
           <Bar
             dataKey="volume"
             fill={emeraldColor}
-            radius={[8, 8, 0, 0]}
-            maxBarSize={44}
+            radius={[6, 6, 0, 0]}
+            maxBarSize={38}
             isAnimationActive={false}
           />
         </BarChart>
@@ -348,7 +267,7 @@ export function ProgressPage({
   const muscleChartNode = useMemo(() => {
     if (muscleDistributionData.length === 0) {
       return (
-        <div className="flex h-full items-center justify-center rounded-xl border border-dashed text-sm" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}>
+        <div className="flex h-full items-center justify-center rounded-xl border border-dashed text-xs" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}>
           Complete workouts to see muscle group balance.
         </div>
       )
@@ -358,17 +277,11 @@ export function ProgressPage({
         <BarChart
           data={muscleDistributionData}
           layout="vertical"
-          margin={{ top: 4, right: 18, left: 12, bottom: 4 }}
+          margin={{ top: 4, right: 18, left: 10, bottom: 4 }}
         >
           <CartesianGrid strokeDasharray="3 3" stroke={gridColor} horizontal={false} />
           <XAxis type="number" tick={tickStyle} stroke={gridColor} />
-          <YAxis
-            type="category"
-            dataKey="muscle"
-            width={84}
-            tick={tickStyle}
-            stroke={gridColor}
-          />
+          <YAxis type="category" dataKey="muscle" width={82} tick={tickStyle} stroke={gridColor} />
           <Tooltip
             contentStyle={tooltipStyle}
             formatter={(value) => [`${value} sets/wk`, 'Working sets']}
@@ -376,8 +289,8 @@ export function ProgressPage({
           <Bar
             dataKey="setsPerWeek"
             fill={emeraldColor}
-            radius={[0, 8, 8, 0]}
-            maxBarSize={22}
+            radius={[0, 6, 6, 0]}
+            maxBarSize={20}
             isAnimationActive={false}
           />
         </BarChart>
@@ -388,7 +301,7 @@ export function ProgressPage({
   const bodyweightChartNode = useMemo(() => {
     if (filteredBw.length === 0) {
       return (
-        <div className="flex h-full items-center justify-center rounded-xl border border-dashed text-sm" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}>
+        <div className="flex h-full items-center justify-center rounded-xl border border-dashed text-xs" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}>
           Log your first weigh-in above to track your trend.
         </div>
       )
@@ -398,8 +311,8 @@ export function ProgressPage({
         <AreaChart data={filteredBw} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
           <defs>
             <linearGradient id="bwFill" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="5%" stopColor={emeraldColor} stopOpacity={0.28} />
-              <stop offset="95%" stopColor={emeraldColor} stopOpacity={0.02} />
+              <stop offset="5%" stopColor={emeraldColor} stopOpacity={0.22} />
+              <stop offset="95%" stopColor={emeraldColor} stopOpacity={0.01} />
             </linearGradient>
           </defs>
           <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
@@ -413,7 +326,7 @@ export function ProgressPage({
             type="monotone"
             dataKey="displayWeight"
             stroke={emeraldColor}
-            strokeWidth={2.5}
+            strokeWidth={2.25}
             fill="url(#bwFill)"
             isAnimationActive={false}
           />
@@ -423,16 +336,15 @@ export function ProgressPage({
   }, [filteredBw, gridColor, tickStyle, tooltipStyle, unit, emeraldColor])
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Progress &amp; Analytics</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Progress</h1>
           <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>
-            Real-time strength trends, volume balance, consistency, and body weight.
+            Calm, trend-smoothed progression across every exercise.
           </p>
         </div>
 
-        {/* Timeframe filter */}
         <div
           className="inline-flex rounded-xl border p-1"
           style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
@@ -445,11 +357,11 @@ export function ProgressPage({
               type="button"
               onClick={() => setTimeframe(tf)}
               aria-pressed={timeframe === tf}
-              className="min-h-[38px] rounded-lg px-3.5 text-xs font-semibold transition-colors"
+              className="min-h-[36px] rounded-lg px-3.5 text-xs font-medium transition-colors"
               style={
                 timeframe === tf
-                  ? { backgroundColor: 'var(--accent-emerald)', color: '#FFFFFF' }
-                  : { color: 'var(--text-secondary)' }
+                  ? { backgroundColor: 'var(--bg-surface-muted)', color: 'var(--text-primary)' }
+                  : { color: 'var(--text-muted)' }
               }
             >
               {tf}
@@ -458,120 +370,98 @@ export function ProgressPage({
         </div>
       </header>
 
-      {/* Top KPI row */}
-      <section className="grid grid-cols-3 gap-2.5 sm:gap-3.5">
-        <div className="surface-card p-3.5 sm:p-4">
-          <div className="flex items-center gap-1.5 text-xs" style={{ color: 'var(--text-muted)' }}>
+      {/* Quiet KPI row */}
+      <section className="grid grid-cols-3 gap-3">
+        <div className="surface-card p-4">
+          <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
             <Flame className="h-3.5 w-3.5" style={{ color: 'var(--accent-emerald)' }} aria-hidden="true" />
-            <span>Volume ({timeframe})</span>
+            <span>{timeframe}</span>
           </div>
-          <div className="tabular-nums mt-1 text-lg font-bold sm:text-2xl">
+          <div className="tabular-nums mt-1.5 text-lg font-semibold sm:text-2xl">
             {formatVolume(totalTonnageInWindow, unit)}
           </div>
         </div>
-        <div className="surface-card p-3.5 sm:p-4">
-          <div className="flex items-center gap-1.5 text-xs" style={{ color: 'var(--text-muted)' }}>
-            <Calendar className="h-3.5 w-3.5" style={{ color: 'var(--accent-emerald)' }} aria-hidden="true" />
+        <div className="surface-card p-4">
+          <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+            <Calendar className="h-3.5 w-3.5" style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
             <span>Streak</span>
           </div>
-          <div className="tabular-nums mt-1 text-lg font-bold sm:text-2xl">
+          <div className="tabular-nums mt-1.5 text-lg font-semibold sm:text-2xl">
             {streakWeeks} {streakWeeks === 1 ? 'wk' : 'wks'}
           </div>
         </div>
-        <div className="surface-card p-3.5 sm:p-4">
-          <div className="flex items-center gap-1.5 text-xs" style={{ color: 'var(--text-muted)' }}>
-            <Scale className="h-3.5 w-3.5" style={{ color: 'var(--accent-emerald)' }} aria-hidden="true" />
-            <span>Body Wt</span>
+        <div className="surface-card p-4">
+          <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+            <Scale className="h-3.5 w-3.5" style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
+            <span>Weight</span>
           </div>
-          <div className="tabular-nums mt-1 text-lg font-bold sm:text-2xl">
+          <div className="tabular-nums mt-1.5 text-lg font-semibold sm:text-2xl">
             {latestBw ? formatWeight(latestBw.weight_kg, unit, true) : '—'}
           </div>
         </div>
       </section>
 
-      {/* 1. Exercise Progression Chart */}
+      {/* 1. Scientific Exercise Progression Chart with Moving Average */}
       <section className="surface-card cv-card pan-y-card p-4 sm:p-5" aria-label="Exercise progression chart">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <h2 className="flex items-center gap-2 text-base font-bold">
-              <TrendingUp className="h-4.5 w-4.5" style={{ color: 'var(--accent-emerald)' }} aria-hidden="true" />
+            <h2 className="flex items-center gap-2 text-base font-semibold">
+              <TrendingUp className="h-4 w-4" style={{ color: 'var(--accent-emerald)' }} aria-hidden="true" />
               Exercise Progression
             </h2>
-            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-              Estimated 1RM uses the Epley formula: weight × (1 + reps / 30).
+            <p className="mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
+              Plot Weight, Reps, or hybrid e1RM with a 3-session moving average.
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <select
-              value={activeExercise}
-              onChange={(e) => setSelectedExercise(e.target.value)}
-              aria-label="Select exercise for progression chart"
-              disabled={loggedExerciseNames.length === 0}
-              className="min-h-[40px] max-w-full rounded-xl border px-3 text-xs font-semibold sm:max-w-[220px]"
-              style={{
-                backgroundColor: 'var(--bg-input)',
-                borderColor: 'var(--border-subtle)',
-                color: 'var(--text-primary)',
-              }}
-            >
-              {loggedExerciseNames.length === 0 ? (
-                <option value="">No logged exercises</option>
-              ) : (
-                loggedExerciseNames.map((name) => (
-                  <option key={name} value={name}>
-                    {name}
-                  </option>
-                ))
-              )}
-            </select>
-
-            <div className="inline-flex rounded-xl border p-0.5" style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-input)' }}>
-              {(
-                [
-                  ['e1rm', 'e1RM'],
-                  ['weight', 'Top Wt'],
-                  ['volume', 'Volume'],
-                ] as const
-              ).map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setMetric(key)}
-                  className="min-h-[34px] rounded-lg px-2.5 text-xs font-semibold transition-colors"
-                  style={
-                    metric === key
-                      ? { backgroundColor: 'var(--bg-surface-elevated)', color: 'var(--accent-emerald-text)' }
-                      : { color: 'var(--text-muted)' }
-                  }
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-          </div>
+          <select
+            value={activeExercise}
+            onChange={(e) => setSelectedExercise(e.target.value)}
+            aria-label="Select exercise for progression chart"
+            disabled={loggedExerciseNames.length === 0}
+            className="min-h-[42px] w-full rounded-xl border px-3 text-xs font-medium sm:w-auto sm:max-w-[240px]"
+            style={{
+              backgroundColor: 'var(--bg-input)',
+              borderColor: 'var(--border-subtle)',
+              color: 'var(--text-primary)',
+            }}
+          >
+            {loggedExerciseNames.length === 0 ? (
+              <option value="">No logged exercises</option>
+            ) : (
+              loggedExerciseNames.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))
+            )}
+          </select>
         </div>
 
-        <div className="mt-4 h-64 w-full" role="img" aria-label={`Line chart showing ${metric} progression for ${activeExercise}`}>
-          {exerciseChartNode}
-        </div>
+        <ExerciseProgressionChart
+          sessions={sessions}
+          exerciseName={activeExercise}
+          unit={unit}
+          hideTimeframe
+          externalTimeframe={timeframe}
+        />
       </section>
 
       {/* 2. Weekly Volume + Consistency Heatmap */}
       <div className="grid gap-4 lg:grid-cols-2">
         <section className="surface-card cv-card pan-y-card p-4 sm:p-5" aria-label="Weekly tonnage chart">
-          <h2 className="text-base font-bold">Weekly Volume ({unit})</h2>
-          <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-            Total working set tonnage aggregated per week.
+          <h2 className="text-base font-semibold">Weekly Volume ({unit})</h2>
+          <p className="mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
+            Working set tonnage per week.
           </p>
-          <div className="mt-4 h-56 w-full" role="img" aria-label="Bar chart of weekly tonnage volume">
+          <div className="mt-4 h-52 w-full" role="img" aria-label="Bar chart of weekly tonnage volume">
             {weeklyVolumeChartNode}
           </div>
         </section>
 
         <section className="surface-card cv-card pan-y-card p-4 sm:p-5" aria-label="8-week consistency heatmap">
-          <h2 className="text-base font-bold">8-Week Consistency</h2>
-          <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-            Daily completed sets across the last 56 days.
+          <h2 className="text-base font-semibold">8-Week Consistency</h2>
+          <p className="mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
+            Completed sets over the last 56 days.
           </p>
           <div className="mt-4 grid grid-cols-7 gap-1.5" role="grid" aria-label="Workout consistency calendar">
             {heatmapData.map((day) => {
@@ -579,13 +469,13 @@ export function ProgressPage({
                 day.sets === 0
                   ? 'var(--bg-surface-muted)'
                   : day.sets < 8
-                    ? theme === 'dark'
-                      ? 'rgba(16, 185, 129, 0.32)'
-                      : 'rgba(5, 150, 105, 0.28)'
+                    ? isDark
+                      ? 'rgba(16, 185, 129, 0.28)'
+                      : 'rgba(5, 150, 105, 0.24)'
                     : day.sets < 15
-                      ? theme === 'dark'
-                        ? 'rgba(16, 185, 129, 0.62)'
-                        : 'rgba(5, 150, 105, 0.62)'
+                      ? isDark
+                        ? 'rgba(16, 185, 129, 0.56)'
+                        : 'rgba(5, 150, 105, 0.54)'
                       : emeraldColor
               return (
                 <div
@@ -599,43 +489,30 @@ export function ProgressPage({
               )
             })}
           </div>
-          <div className="mt-3 flex items-center justify-end gap-1.5 text-[11px]" style={{ color: 'var(--text-muted)' }}>
-            <span>Less</span>
-            <span className="h-3 w-3 rounded-xs" style={{ backgroundColor: 'var(--bg-surface-muted)' }} />
-            <span className="h-3 w-3 rounded-xs" style={{ backgroundColor: theme === 'dark' ? 'rgba(16,185,129,0.32)' : 'rgba(5,150,105,0.28)' }} />
-            <span className="h-3 w-3 rounded-xs" style={{ backgroundColor: theme === 'dark' ? 'rgba(16,185,129,0.62)' : 'rgba(5,150,105,0.62)' }} />
-            <span className="h-3 w-3 rounded-xs" style={{ backgroundColor: emeraldColor }} />
-            <span>More</span>
-          </div>
         </section>
       </div>
 
       {/* 3. Muscle Group Volume Distribution */}
       <section className="surface-card cv-card pan-y-card p-4 sm:p-5" aria-label="Muscle group weekly volume distribution">
-        <h2 className="text-base font-bold">Muscle Group Distribution (Sets / Week)</h2>
-        <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-          Average weekly working sets per muscle group to track hypertrophy balance and recovery.
+        <h2 className="text-base font-semibold">Volume Balance (Sets / Week)</h2>
+        <p className="mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
+          Average weekly working sets per muscle group.
         </p>
-        <div className="mt-4 h-64 w-full" role="img" aria-label="Horizontal bar chart of weekly working sets per muscle group">
+        <div className="mt-4 h-60 w-full" role="img" aria-label="Horizontal bar chart of weekly working sets per muscle group">
           {muscleChartNode}
         </div>
       </section>
 
-      {/* 4. Body Weight Tracker */}
+      {/* 4. Body Weight Trend */}
       <section className="surface-card cv-card pan-y-card p-4 sm:p-5" aria-label="Body weight tracker">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h2 className="flex items-center gap-2 text-base font-bold">
-              <Scale className="h-4.5 w-4.5" style={{ color: 'var(--accent-emerald)' }} aria-hidden="true" />
-              Body Weight Trend
-            </h2>
-            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-              Saved securely in your Supabase cloud account.
-            </p>
-          </div>
-        </div>
+        <h2 className="flex items-center gap-2 text-base font-semibold">
+          <Scale className="h-4 w-4" style={{ color: 'var(--accent-emerald)' }} aria-hidden="true" />
+          Body Weight
+        </h2>
+        <p className="mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
+          Cloud-saved weigh-ins across all devices.
+        </p>
 
-        {/* Log form */}
         <form onSubmit={handleAddBw} className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-12">
           <input
             type="date"
@@ -682,7 +559,6 @@ export function ProgressPage({
           {bodyweightChartNode}
         </div>
 
-        {/* Recent weigh-ins (flat inline list — no nested scroll trap) */}
         {bodyweightLogs.length > 0 && (
           <div className="mt-4 space-y-2">
             <div className="divide-y rounded-xl border" style={{ borderColor: 'var(--border-subtle)' }}>
@@ -700,7 +576,7 @@ export function ProgressPage({
                     <span className="tabular-nums font-semibold">{formatWeight(b.weight_kg, unit, true)}</span>
                     <button
                       type="button"
-                      onClick={() => onDeleteBodyweight(b.id)}
+                      onClick={() => void onDeleteBodyweight(b.id)}
                       className="btn-touch flex h-8 w-8 items-center justify-center rounded-lg"
                       style={{ color: 'var(--text-muted)' }}
                       aria-label={`Delete weigh-in for ${b.logged_date}`}
@@ -715,7 +591,7 @@ export function ProgressPage({
               <button
                 type="button"
                 onClick={() => setShowAllBw((prev) => !prev)}
-                className="min-h-[40px] w-full rounded-xl border text-xs font-semibold transition-opacity hover:opacity-80"
+                className="min-h-[40px] w-full rounded-xl border text-xs font-medium transition-opacity hover:opacity-80"
                 style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
               >
                 {showAllBw ? 'Show fewer' : `Show all ${bodyweightLogs.length} weigh-ins`}

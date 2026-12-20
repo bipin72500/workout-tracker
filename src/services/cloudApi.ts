@@ -500,6 +500,36 @@ export async function updateSessionNotesAndSets(
   await Promise.all(updates)
 }
 
+export async function updateSingleSetLog(
+  userId: string,
+  setId: string,
+  sessionId: string,
+  patch: { weight_kg: number; reps: number; rir?: number | null },
+  newSessionVolumeKg: number
+): Promise<void> {
+  const client = requireClient()
+  const [{ error: setErr }, { error: sessErr }] = await Promise.all([
+    client
+      .from('set_logs')
+      .update({
+        weight_kg: patch.weight_kg,
+        reps: patch.reps,
+        ...(patch.rir !== undefined ? { rir: patch.rir } : {}),
+      })
+      .eq('id', setId)
+      .eq('user_id', userId),
+    client
+      .from('workout_sessions')
+      .update({
+        total_volume_kg: Math.round(newSessionVolumeKg * 100) / 100,
+      })
+      .eq('id', sessionId)
+      .eq('user_id', userId),
+  ])
+  if (setErr) throw setErr
+  if (sessErr) throw sessErr
+}
+
 export async function deleteWorkoutSession(userId: string, sessionId: string): Promise<void> {
   const client = requireClient()
   const { error } = await client

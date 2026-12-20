@@ -3,76 +3,81 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* =====================================================================
- * IronLog Design Tokens — Obsidian Dark-First + Crisp High-Contrast Light
- * WCAG AA verified contrast ratios in both themes
+ * IronLog Quiet-Luxury Design Tokens
+ * Rich Matte Charcoal Dark (#0B0B0D / #121216) + Crisp Minimal Light
+ * Restrained Emerald (#10B981) strictly for positive progression / PRs
  * ===================================================================== */
 :root {
-  --bg-canvas: #F4F4F6;
+  --bg-canvas: #F8F8FA;
   --bg-surface: #FFFFFF;
-  --bg-surface-elevated: #FAFAFB;
-  --bg-surface-muted: #ECEDF0;
-  --bg-input: #F4F4F6;
+  --bg-surface-elevated: #FBFBFC;
+  --bg-surface-muted: #EFEFF2;
+  --bg-input: #F4F4F7;
 
-  --border-subtle: #E2E4E9;
-  --border-strong: #CBD0D8;
+  --border-subtle: rgba(17, 17, 19, 0.08);
+  --border-strong: rgba(17, 17, 19, 0.16);
 
-  --text-primary: #09090B;
-  --text-secondary: #43464E;
-  --text-muted: #5F646F;
+  --text-primary: #111113;
+  --text-secondary: #48484D;
+  --text-muted: #6C6C73;
 
   --accent-emerald: #059669;
   --accent-emerald-text: #047857;
-  --accent-emerald-soft: rgba(5, 150, 105, 0.11);
-  --accent-emerald-border: rgba(5, 150, 105, 0.28);
+  --accent-emerald-soft: rgba(5, 150, 105, 0.09);
+  --accent-emerald-border: rgba(5, 150, 105, 0.24);
 
-  --accent-amber: #D97706;
-  --accent-amber-text: #B45309;
-  --accent-amber-soft: rgba(217, 119, 6, 0.11);
-  --accent-amber-border: rgba(217, 119, 6, 0.28);
+  /* Calm warm-slate for recovery/steady notes (never harsh red) */
+  --accent-calm: #64748B;
+  --accent-calm-text: #475569;
+  --accent-calm-soft: rgba(100, 116, 139, 0.09);
+  --accent-calm-border: rgba(100, 116, 139, 0.22);
+
+  /* Subtle warm stone/amber strictly for tiny utility states (offline sync / warm-up badge) */
+  --accent-amber: #B45309;
+  --accent-amber-text: #92400E;
+  --accent-amber-soft: rgba(180, 83, 9, 0.09);
+  --accent-amber-border: rgba(180, 83, 9, 0.22);
 
   --accent-danger: #DC2626;
   --accent-danger-text: #B91C1C;
-  --accent-danger-soft: rgba(220, 38, 38, 0.1);
-
-  --accent-info: #2563EB;
-  --accent-info-text: #1D4ED8;
-  --accent-info-soft: rgba(37, 99, 235, 0.1);
+  --accent-danger-soft: rgba(220, 38, 38, 0.08);
 
   --focus-ring: #059669;
   color-scheme: light;
 }
 
 .dark {
-  --bg-canvas: #09090B;
-  --bg-surface: #141418;
-  --bg-surface-elevated: #1A1A20;
-  --bg-surface-muted: #1E1E25;
-  --bg-input: #0F0F13;
+  --bg-canvas: #0B0B0D;
+  --bg-surface: #121216;
+  --bg-surface-elevated: #17171C;
+  --bg-surface-muted: #1B1B21;
+  --bg-input: #0E0E11;
 
-  --border-subtle: #23232A;
-  --border-strong: #32323C;
+  --border-subtle: rgba(255, 255, 255, 0.07);
+  --border-strong: rgba(255, 255, 255, 0.14);
 
-  --text-primary: #F4F4F5;
-  --text-secondary: #C4C4CC;
-  --text-muted: #93939E;
+  --text-primary: #F5F5F7;
+  --text-secondary: #C7C7CC;
+  --text-muted: #8E8E93;
 
   --accent-emerald: #10B981;
   --accent-emerald-text: #34D399;
-  --accent-emerald-soft: rgba(16, 185, 129, 0.12);
-  --accent-emerald-border: rgba(16, 185, 129, 0.30);
+  --accent-emerald-soft: rgba(16, 185, 129, 0.10);
+  --accent-emerald-border: rgba(16, 185, 129, 0.24);
 
-  --accent-amber: #F59E0B;
-  --accent-amber-text: #FBBF24;
-  --accent-amber-soft: rgba(245, 158, 11, 0.12);
-  --accent-amber-border: rgba(245, 158, 11, 0.30);
+  --accent-calm: #98A2B3;
+  --accent-calm-text: #B4BBC6;
+  --accent-calm-soft: rgba(152, 162, 179, 0.08);
+  --accent-calm-border: rgba(152, 162, 179, 0.18);
 
-  --accent-danger: #EF4444;
-  --accent-danger-text: #F87171;
-  --accent-danger-soft: rgba(239, 68, 68, 0.12);
+  --accent-amber: #D9A05B;
+  --accent-amber-text: #E2B478;
+  --accent-amber-soft: rgba(217, 160, 91, 0.10);
+  --accent-amber-border: rgba(217, 160, 91, 0.24);
 
-  --accent-info: #3B82F6;
-  --accent-info-text: #60A5FA;
-  --accent-info-soft: rgba(59, 130, 246, 0.12);
+  --accent-danger: #E05D5D;
+  --accent-danger-text: #EE8282;
+  --accent-danger-soft: rgba(224, 93, 93, 0.10);
 
   --focus-ring: #10B981;
   color-scheme: dark;
@@ -91,7 +96,6 @@
     overflow-x: clip;
   }
 
-  /* Prevent iOS zoom on numeric inputs while keeping clean styling */
   input[type='number']::-webkit-inner-spin-button,
   input[type='number']::-webkit-outer-spin-button {
     -webkit-appearance: none;
@@ -101,7 +105,6 @@
     -moz-appearance: textfield;
   }
 
-  /* Accessible focus ring for keyboard navigation */
   :focus-visible {
     outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
@@ -127,7 +130,7 @@
 .surface-card {
   background-color: var(--bg-surface);
   border: 1px solid var(--border-subtle);
-  border-radius: 1rem;
+  border-radius: 1.125rem;
 }
 
 .surface-card-elevated {
@@ -169,12 +172,12 @@
 
 .cv-card {
   content-visibility: auto;
-  contain-intrinsic-size: auto 220px;
+  contain-intrinsic-size: auto 200px;
 }
 
 .cv-history-card {
   content-visibility: auto;
-  contain-intrinsic-size: auto 136px;
+  contain-intrinsic-size: auto 128px;
 }
 
 .cv-row {
@@ -182,21 +185,21 @@
   contain-intrinsic-size: auto 56px;
 }
 
-/* GPU-composited micro-animations (transform & opacity only) */
+/* Subtle GPU-composited micro-animations (transform & opacity only) */
 @keyframes setCompletePop {
-  0% { transform: scale(0.92); }
-  50% { transform: scale(1.06); }
+  0% { transform: scale(0.94); }
+  55% { transform: scale(1.04); }
   100% { transform: scale(1); }
 }
 
 @keyframes slideUpFade {
-  from { opacity: 0; transform: translate3d(0, 10px, 0); }
+  from { opacity: 0; transform: translate3d(0, 8px, 0); }
   to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 
 @keyframes prPulse {
   0% { transform: scale(1); opacity: 1; }
-  45% { transform: scale(1.012); opacity: 0.9; }
+  45% { transform: scale(1.01); opacity: 0.92; }
   100% { transform: scale(1); opacity: 1; }
 }
 
@@ -206,15 +209,15 @@
 }
 
 .animate-set-pop {
-  animation: setCompletePop 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: setCompletePop 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .animate-slide-up {
-  animation: slideUpFade 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: slideUpFade 200ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .animate-pr-pulse {
-  animation: prPulse 420ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: prPulse 380ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .skeleton-shimmer {
@@ -246,10 +249,10 @@
   }
 }
 
-/* Custom subtle scrollbars */
+/* Quiet minimal scrollbars */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
@@ -258,11 +261,7 @@
   background: var(--border-strong);
   border-radius: 9999px;
 }
-::-webkit-scrollbar-thumb:hover {
-  background: var(--text-muted);
-}
 
-/* Screen reader only utility */
 .sr-only {
   position: absolute;
   width: 1px;

@@ -4,12 +4,12 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
-  Edit3,
   Flame,
+  LineChart as LineChartIcon,
   List,
   Trash2,
-  Trophy,
 } from 'lucide-react'
+import { ExerciseProgressionChart } from '../components/ExerciseProgressionChart'
 import { Modal } from '../components/ui/Modal'
 import { useToast } from '../contexts/ToastContext'
 import {
@@ -21,23 +21,25 @@ import {
   toKg,
   toLocalDateKey,
 } from '../lib/units'
-import type { UnitPref, WorkoutSession } from '../types/database'
+import type { SetLog, UnitPref, WorkoutSession } from '../types/database'
 
 interface HistoryPageProps {
   sessions: WorkoutSession[]
   unit: UnitPref
-  onUpdateSession: (
-    session: WorkoutSession,
-    notes: string,
-    editedSets: Record<string, { weight_kg: number; reps: number; rir: number | null }>
+  onInlineEditSet: (
+    sessionId: string,
+    setId: string,
+    patch: { weight_kg: number; reps: number; rir: number | null }
   ) => Promise<void>
+  onUpdateSessionNotes: (session: WorkoutSession, notes: string) => Promise<void>
   onDeleteSession: (sessionId: string) => Promise<void>
 }
 
 export function HistoryPage({
   sessions,
   unit,
-  onUpdateSession,
+  onInlineEditSet,
+  onUpdateSessionNotes,
   onDeleteSession,
 }: HistoryPageProps) {
   const { showToast } = useToast()
@@ -46,14 +48,18 @@ export function HistoryPage({
     const d = new Date()
     return new Date(d.getFullYear(), d.getMonth(), 1)
   })
-  const [selectedSession, setSelectedSession] = useState<WorkoutSession | null>(null)
-  const [editMode, setEditMode] = useState(false)
-  const [editNotes, setEditNotes] = useState('')
-  const [editedSets, setEditedSets] = useState<
-    Record<string, { weight_kg: number; reps: number; rir: number | null }>
-  >({})
-  const [saving, setSaving] = useState(false)
+  const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null)
+  const [editingCell, setEditingCell] = useState<{ setId: string; field: 'weight' | 'reps' } | null>(null)
+  const [draftVal, setDraftVal] = useState('')
+  const [expandedCharts, setExpandedCharts] = useState<Record<string, boolean>>({})
+  const [notesDraft, setNotesDraft] = useState('')
   const [deleting, setDeleting] = useState(false)
+
+  // Always derive selectedSession from live sessions state so optimistic inline edits show instantaneously
+  const selectedSession = useMemo(
+    () => (selectedSessionId ? sessions.find((s) => s.id === selectedSessionId) ?? null : null),
+    [sessions, selectedSessionId]
+  )
 
   const sessionsByDate = useMemo(() => {
     const map = new Map<string, WorkoutSession[]>()
@@ -69,7 +75,7 @@ export function HistoryPage({
   const calendarCells = useMemo(() => {
     const year = monthCursor.getFullYear()
     const month = monthCursor.getMonth()
-    const firstDayOfWeek = new Date(year, month, 1).getDay() // 0 Sun..6 Sat
+    const firstDayOfWeek = new Date(year, month, 1).getDay()
     const daysInMonth = new Date(year, month + 1, 0).getDate()
     const cells: Array<{ key: string; day: number | null; sessions: WorkoutSession[] }> = []
 
@@ -85,23 +91,45 @@ export function HistoryPage({
   }, [monthCursor, sessionsByDate])
 
   const openSession = (session: WorkoutSession) => {
-    setSelectedSession(session)
-    setEditMode(false)
-    setEditNotes(session.notes ?? '')
-    setEditedSets({})
+    setSelectedSessionId(session.id)
+    setNotesDraft(session.notes ?? '')
+    setEditingCell(null)
+    setExpandedCharts({})
   }
 
-  const handleSaveEdits = async () => {
+  const startInlineEdit = (s: SetLog, field: 'weight' | 'reps') => {
+    setEditingCell({ setId: s.id, field })
+    setDraftVal(field === 'weight' ? String(fromKg(s.weight_kg, unit)) : String(s.reps))
+  }
+
+  const commitInlineEdit = async (session: WorkoutSession, s: SetLog) => {
+    if (!editingCell || editingCell.setId !== s.id) return
+    const { field } = editingCell
+    setEditingCell(null)
+
+    const parsed = field === 'weight' ? parseFloat(draftVal) : parseInt(draftVal, 10)
+    if (!Number.isFinite(parsed) || parsed < 0) return
+
+    const nextWeightKg = field === 'weight' ? toKg(parsed, unit) : s.weight_kg
+    const nextReps = field === 'reps' ? parsed : s.reps
+
+    if (Math.abs(nextWeightKg - s.weight_kg) < 0.01 && nextReps === s.reps) return
+
+    await onInlineEditSet(session.id, s.id, {
+      weight_kg: nextWeightKg,
+      reps: nextReps,
+      rir: s.rir,
+    })
+  }
+
+  const handleSaveNotes = async () => {
     if (!selectedSession) return
-    setSaving(true)
+    if ((selectedSession.notes ?? '') === notesDraft.trim()) return
     try {
-      await onUpdateSession(selectedSession, editNotes, editedSets)
-      showToast('Session updated in cloud', 'success')
-      setSelectedSession(null)
+      await onUpdateSessionNotes(selectedSession, notesDraft)
+      showToast('Note saved', 'success', 1800)
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to update session.', 'error')
-    } finally {
-      setSaving(false)
+      showToast(err instanceof Error ? err.message : 'Could not save note.', 'error')
     }
   }
 
@@ -110,8 +138,8 @@ export function HistoryPage({
     setDeleting(true)
     try {
       await onDeleteSession(selectedSession.id)
-      showToast('Session deleted from cloud', 'info')
-      setSelectedSession(null)
+      showToast('Session deleted', 'info')
+      setSelectedSessionId(null)
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to delete session.', 'error')
     } finally {
@@ -120,12 +148,12 @@ export function HistoryPage({
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Workout History</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">History</h1>
           <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>
-            {sessions.length} cloud-saved {sessions.length === 1 ? 'session' : 'sessions'} across all devices.
+            {sessions.length} saved {sessions.length === 1 ? 'session' : 'sessions'} · tap any set to edit inline.
           </p>
         </div>
 
@@ -139,28 +167,28 @@ export function HistoryPage({
             type="button"
             onClick={() => setView('list')}
             aria-pressed={view === 'list'}
-            className="flex min-h-[38px] items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold transition"
+            className="flex min-h-[36px] items-center gap-1.5 rounded-lg px-3.5 text-xs font-medium transition-colors"
             style={
               view === 'list'
-                ? { backgroundColor: 'var(--accent-emerald)', color: '#FFFFFF' }
-                : { color: 'var(--text-secondary)' }
+                ? { backgroundColor: 'var(--bg-surface-muted)', color: 'var(--text-primary)' }
+                : { color: 'var(--text-muted)' }
             }
           >
-            <List className="h-4 w-4" aria-hidden="true" />
+            <List className="h-3.5 w-3.5" aria-hidden="true" />
             List
           </button>
           <button
             type="button"
             onClick={() => setView('calendar')}
             aria-pressed={view === 'calendar'}
-            className="flex min-h-[38px] items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold transition"
+            className="flex min-h-[36px] items-center gap-1.5 rounded-lg px-3.5 text-xs font-medium transition-colors"
             style={
               view === 'calendar'
-                ? { backgroundColor: 'var(--accent-emerald)', color: '#FFFFFF' }
-                : { color: 'var(--text-secondary)' }
+                ? { backgroundColor: 'var(--bg-surface-muted)', color: 'var(--text-primary)' }
+                : { color: 'var(--text-muted)' }
             }
           >
-            <CalendarDays className="h-4 w-4" aria-hidden="true" />
+            <CalendarDays className="h-3.5 w-3.5" aria-hidden="true" />
             Calendar
           </button>
         </div>
@@ -169,7 +197,7 @@ export function HistoryPage({
       {sessions.length === 0 ? (
         <div className="surface-card p-8 text-center">
           <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
-            No completed workouts yet. Finish your first session from the Workout tab to see it logged here.
+            No completed sessions yet. Finish your first workout to start building your history.
           </p>
         </div>
       ) : view === 'calendar' ? (
@@ -184,7 +212,7 @@ export function HistoryPage({
             >
               <ChevronLeft className="h-5 w-5" aria-hidden="true" />
             </button>
-            <h2 className="text-base font-bold">
+            <h2 className="text-sm font-semibold">
               {monthCursor.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}
             </h2>
             <button
@@ -198,7 +226,7 @@ export function HistoryPage({
             </button>
           </div>
 
-          <div className="mb-1.5 grid grid-cols-7 text-center text-[11px] font-semibold uppercase" style={{ color: 'var(--text-muted)' }}>
+          <div className="mb-1.5 grid grid-cols-7 text-center text-[11px] font-medium uppercase" style={{ color: 'var(--text-muted)' }}>
             {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
               <div key={d} className="py-1">
                 {d}
@@ -218,7 +246,7 @@ export function HistoryPage({
                   onClick={() => {
                     if (cell.sessions[0]) openSession(cell.sessions[0])
                   }}
-                  className="flex min-h-[52px] flex-col items-center justify-center rounded-xl border text-xs transition disabled:opacity-55 sm:min-h-[60px]"
+                  className="flex min-h-[50px] flex-col items-center justify-center rounded-xl border text-xs transition-colors disabled:opacity-50 sm:min-h-[58px]"
                   style={
                     hasWorkouts
                       ? {
@@ -234,7 +262,7 @@ export function HistoryPage({
                   }
                   aria-label={`${cell.day}: ${cell.sessions.length} workout${cell.sessions.length === 1 ? '' : 's'}`}
                 >
-                  <span className="tabular-nums font-semibold">{cell.day}</span>
+                  <span className="tabular-nums font-medium">{cell.day}</span>
                   {hasWorkouts && (
                     <span className="mt-1 h-1.5 w-1.5 rounded-full" style={{ backgroundColor: 'var(--accent-emerald)' }} />
                   )}
@@ -252,31 +280,26 @@ export function HistoryPage({
               onClick={() => openSession(session)}
               className="surface-card cv-history-card pan-y-card block w-full p-4 text-left transition-colors hover:border-[var(--border-strong)] sm:p-5"
             >
-              <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="flex items-start justify-between gap-2">
                 <div>
-                  <h2 className="text-base font-bold tracking-tight sm:text-lg">
-                    {session.routine_name}
-                  </h2>
+                  <h2 className="text-base font-semibold tracking-tight">{session.routine_name}</h2>
                   <p className="mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
                     {formatFullDate(session.started_at)}
                     {session.is_sample && ' · Sample'}
                   </p>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
-                  {session.pr_count > 0 && (
-                    <span
-                      className="tabular-nums inline-flex items-center gap-1 rounded-full px-2.5 py-0.5"
-                      style={{
-                        backgroundColor: 'var(--accent-emerald-soft)',
-                        color: 'var(--accent-emerald-text)',
-                      }}
-                    >
-                      <Trophy className="h-3 w-3" aria-hidden="true" />
-                      {session.pr_count} PR{session.pr_count > 1 ? 's' : ''}
-                    </span>
-                  )}
-                </div>
+                {session.pr_count > 0 && (
+                  <span
+                    className="tabular-nums shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-medium"
+                    style={{
+                      backgroundColor: 'var(--accent-emerald-soft)',
+                      color: 'var(--accent-emerald-text)',
+                    }}
+                  >
+                    {session.pr_count} PR{session.pr_count > 1 ? 's' : ''}
+                  </span>
+                )}
               </div>
 
               <div className="tabular-nums mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs" style={{ color: 'var(--text-secondary)' }}>
@@ -288,202 +311,247 @@ export function HistoryPage({
                   <Flame className="h-3.5 w-3.5" style={{ color: 'var(--accent-emerald)' }} aria-hidden="true" />
                   {formatVolume(session.total_volume_kg, unit)}
                 </span>
-                <span>{session.completed_sets} sets</span>
+                <span style={{ color: 'var(--text-muted)' }}>{session.completed_sets} sets</span>
               </div>
 
               {(session.exercises ?? []).length > 0 && (
-                <div className="mt-3 flex flex-wrap gap-1.5">
-                  {(session.exercises ?? []).map((ex) => (
-                    <span
-                      key={ex.id}
-                      className="rounded-md px-2 py-0.5 text-[11px]"
-                      style={{ backgroundColor: 'var(--bg-surface-muted)', color: 'var(--text-secondary)' }}
-                    >
-                      {ex.exercise_name}
-                    </span>
-                  ))}
-                </div>
+                <p className="mt-2.5 truncate text-xs" style={{ color: 'var(--text-muted)' }}>
+                  {(session.exercises ?? []).map((ex) => ex.exercise_name).join(' · ')}
+                </p>
               )}
             </button>
           ))}
         </div>
       )}
 
-      {/* Session Inspection / Edit Modal */}
+      {/* Session Inspection + Instant Inline Edit Modal */}
       <Modal
         open={Boolean(selectedSession)}
-        onClose={() => setSelectedSession(null)}
-        title={selectedSession?.routine_name ?? 'Session Details'}
-        subtitle={selectedSession ? formatFullDate(selectedSession.started_at) : undefined}
+        onClose={() => {
+          setEditingCell(null)
+          setSelectedSessionId(null)
+        }}
+        title={selectedSession?.routine_name ?? 'Session'}
+        subtitle={
+          selectedSession
+            ? `${formatFullDate(selectedSession.started_at)} · Tap any weight or reps to edit`
+            : undefined
+        }
         maxWidthClass="max-w-xl"
       >
         {selectedSession && (
           <div className="space-y-4">
-            <div className="grid grid-cols-3 gap-2 text-center text-xs">
-              <div className="surface-card-elevated p-2.5">
-                <div className="tabular-nums text-base font-bold">{formatDurationShort(selectedSession.duration_seconds)}</div>
+            <div className="grid grid-cols-3 gap-2.5 text-center text-xs">
+              <div className="surface-card-elevated p-3">
+                <div className="tabular-nums text-base font-semibold">
+                  {formatDurationShort(selectedSession.duration_seconds)}
+                </div>
                 <div style={{ color: 'var(--text-muted)' }}>Duration</div>
               </div>
-              <div className="surface-card-elevated p-2.5">
-                <div className="tabular-nums text-base font-bold">{formatVolume(selectedSession.total_volume_kg, unit)}</div>
-                <div style={{ color: 'var(--text-muted)' }}>Tonnage</div>
+              <div className="surface-card-elevated p-3">
+                <div className="tabular-nums text-base font-semibold">
+                  {formatVolume(selectedSession.total_volume_kg, unit)}
+                </div>
+                <div style={{ color: 'var(--text-muted)' }}>Volume</div>
               </div>
-              <div className="surface-card-elevated p-2.5">
-                <div className="tabular-nums text-base font-bold">{selectedSession.completed_sets}</div>
+              <div className="surface-card-elevated p-3">
+                <div className="tabular-nums text-base font-semibold">{selectedSession.completed_sets}</div>
                 <div style={{ color: 'var(--text-muted)' }}>Sets</div>
               </div>
             </div>
 
-            {editMode ? (
-              <div>
-                <label htmlFor="edit-session-notes" className="mb-1 block text-xs font-semibold uppercase" style={{ color: 'var(--text-muted)' }}>
-                  Session Notes
-                </label>
-                <textarea
-                  id="edit-session-notes"
-                  rows={2}
-                  value={editNotes}
-                  onChange={(e) => setEditNotes(e.target.value)}
-                  className="w-full rounded-xl border px-3 py-2 text-sm"
-                  style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
-                />
-              </div>
-            ) : (
-              selectedSession.notes && (
-                <p className="rounded-xl px-3 py-2 text-sm" style={{ backgroundColor: 'var(--bg-surface-muted)', color: 'var(--text-secondary)' }}>
-                  {selectedSession.notes}
-                </p>
-              )
-            )}
-
-            <div className="space-y-3">
-              {(selectedSession.exercises ?? []).map((ex) => (
-                <div key={ex.id} className="rounded-xl border p-3" style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface-elevated)' }}>
-                  <div className="mb-2 flex items-center justify-between">
-                    <h3 className="text-sm font-bold">{ex.exercise_name}</h3>
-                    <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                      {ex.muscle_group}
-                    </span>
-                  </div>
-                  <div className="space-y-1.5 text-xs">
-                    {(ex.sets ?? []).map((s) => {
-                      const edited = editedSets[s.id]
-                      const weightKg = edited ? edited.weight_kg : s.weight_kg
-                      const reps = edited ? edited.reps : s.reps
-                      const rir = edited ? edited.rir : s.rir
-                      return (
-                        <div key={s.id} className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5" style={{ backgroundColor: 'var(--bg-surface)' }}>
-                          <span className="tabular-nums font-semibold" style={{ color: s.set_type === 'warmup' ? 'var(--accent-amber-text)' : 'var(--text-secondary)' }}>
-                            {s.set_type === 'warmup' ? 'W' : s.set_type === 'drop' ? 'D' : s.set_number}
-                          </span>
-                          {editMode ? (
-                            <div className="flex items-center gap-1.5">
-                              <input
-                                type="number"
-                                step="0.5"
-                                value={fromKg(weightKg, unit)}
-                                onChange={(e) => {
-                                  const v = parseFloat(e.target.value)
-                                  setEditedSets((prev) => ({
-                                    ...prev,
-                                    [s.id]: {
-                                      weight_kg: Number.isFinite(v) ? toKg(Math.max(0, v), unit) : 0,
-                                      reps,
-                                      rir,
-                                    },
-                                  }))
-                                }}
-                                aria-label="Edit weight"
-                                className="tabular-nums h-8 w-16 rounded border px-1.5 text-center"
-                                style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
-                              />
-                              <span>×</span>
-                              <input
-                                type="number"
-                                value={reps}
-                                onChange={(e) => {
-                                  const v = parseInt(e.target.value, 10)
-                                  setEditedSets((prev) => ({
-                                    ...prev,
-                                    [s.id]: {
-                                      weight_kg: weightKg,
-                                      reps: Number.isFinite(v) ? Math.max(0, v) : 0,
-                                      rir,
-                                    },
-                                  }))
-                                }}
-                                aria-label="Edit reps"
-                                className="tabular-nums h-8 w-12 rounded border px-1 text-center"
-                                style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
-                              />
-                            </div>
-                          ) : (
-                            <span className="tabular-nums flex-1">
-                              {formatWeight(weightKg, unit, true)} × {reps}
-                              {rir !== null ? ` @ ${rir} RIR` : ''}
-                            </span>
-                          )}
-
-                          {!editMode && (s.is_pr_weight || s.is_pr_reps || s.is_pr_e1rm) && (
-                            <span
-                              className="rounded px-1.5 py-0.5 text-[10px] font-bold uppercase"
-                              style={{ backgroundColor: 'var(--accent-emerald-soft)', color: 'var(--accent-emerald-text)' }}
-                            >
-                              PR
-                            </span>
-                          )}
-                        </div>
-                      )
-                    })}
-                  </div>
-                </div>
-              ))}
+            <div>
+              <label htmlFor="history-session-notes" className="sr-only">
+                Session note
+              </label>
+              <input
+                id="history-session-notes"
+                type="text"
+                value={notesDraft}
+                onChange={(e) => setNotesDraft(e.target.value)}
+                onBlur={() => void handleSaveNotes()}
+                placeholder="Add a note for this session..."
+                className="min-h-[42px] w-full rounded-xl border px-3 text-sm"
+                style={{
+                  backgroundColor: 'var(--bg-input)',
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-primary)',
+                }}
+              />
             </div>
 
-            <div className="flex flex-wrap gap-2 pt-2">
-              {editMode ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setEditMode(false)}
-                    className="min-h-[44px] flex-1 rounded-xl border text-sm font-semibold"
-                    style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
+            <div className="space-y-3">
+              {(selectedSession.exercises ?? []).map((ex) => {
+                const isChartOpen = Boolean(expandedCharts[ex.id])
+                return (
+                  <div
+                    key={ex.id}
+                    className="rounded-xl border p-3.5"
+                    style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface-elevated)' }}
                   >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    disabled={saving}
-                    onClick={handleSaveEdits}
-                    className="min-h-[44px] flex-1 rounded-xl text-sm font-semibold text-white disabled:opacity-60"
-                    style={{ backgroundColor: 'var(--accent-emerald)' }}
-                  >
-                    {saving ? 'Saving...' : 'Save Changes'}
-                  </button>
-                </>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setEditMode(true)}
-                    className="flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl border text-sm font-semibold"
-                    style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
-                  >
-                    <Edit3 className="h-4 w-4" aria-hidden="true" />
-                    Edit
-                  </button>
-                  <button
-                    type="button"
-                    disabled={deleting}
-                    onClick={handleDelete}
-                    className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl px-4 text-sm font-semibold disabled:opacity-60"
-                    style={{ backgroundColor: 'var(--accent-danger-soft)', color: 'var(--accent-danger-text)' }}
-                  >
-                    <Trash2 className="h-4 w-4" aria-hidden="true" />
-                    {deleting ? 'Deleting...' : 'Delete'}
-                  </button>
-                </>
-              )}
+                    <div className="mb-2.5 flex items-center justify-between gap-2">
+                      <h3 className="text-sm font-semibold">{ex.exercise_name}</h3>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedCharts((prev) => ({ ...prev, [ex.id]: !prev[ex.id] }))
+                        }
+                        className="inline-flex min-h-[32px] items-center gap-1 rounded-lg px-2 text-[11px] font-medium transition-colors"
+                        style={{
+                          color: isChartOpen ? 'var(--accent-emerald-text)' : 'var(--text-muted)',
+                          backgroundColor: isChartOpen ? 'var(--accent-emerald-soft)' : 'transparent',
+                        }}
+                      >
+                        <LineChartIcon className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>{isChartOpen ? 'Hide' : 'Trend'}</span>
+                      </button>
+                    </div>
+
+                    <div className="space-y-1.5 text-xs">
+                      {(ex.sets ?? []).map((s) => {
+                        const isEditingWeight =
+                          editingCell?.setId === s.id && editingCell.field === 'weight'
+                        const isEditingReps =
+                          editingCell?.setId === s.id && editingCell.field === 'reps'
+
+                        return (
+                          <div
+                            key={s.id}
+                            className="flex min-h-[42px] items-center justify-between gap-2 rounded-lg px-2.5 py-1"
+                            style={{ backgroundColor: 'var(--bg-surface)' }}
+                          >
+                            <span
+                              className="tabular-nums w-6 font-medium"
+                              style={{
+                                color:
+                                  s.set_type === 'warmup'
+                                    ? 'var(--accent-amber-text)'
+                                    : 'var(--text-muted)',
+                              }}
+                            >
+                              {s.set_type === 'warmup' ? 'W' : s.set_type === 'drop' ? 'D' : s.set_number}
+                            </span>
+
+                            <div className="flex flex-1 items-center gap-1.5">
+                              {isEditingWeight ? (
+                                <input
+                                  type="number"
+                                  inputMode="decimal"
+                                  step="0.5"
+                                  autoFocus
+                                  value={draftVal}
+                                  onChange={(e) => setDraftVal(e.target.value)}
+                                  onBlur={() => void commitInlineEdit(selectedSession, s)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') void commitInlineEdit(selectedSession, s)
+                                    if (e.key === 'Escape') setEditingCell(null)
+                                  }}
+                                  aria-label={`Edit weight in ${unit}`}
+                                  className="tabular-nums h-9 w-20 rounded-lg border px-2 text-center text-sm font-semibold"
+                                  style={{
+                                    backgroundColor: 'var(--bg-input)',
+                                    borderColor: 'var(--accent-emerald)',
+                                    color: 'var(--text-primary)',
+                                  }}
+                                />
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => startInlineEdit(s, 'weight')}
+                                  className="tabular-nums min-h-[34px] rounded-lg px-2 font-medium transition-colors hover:bg-[var(--bg-surface-muted)]"
+                                  style={{ color: 'var(--text-primary)' }}
+                                  title="Tap to edit weight"
+                                >
+                                  {formatWeight(s.weight_kg, unit, true)}
+                                </button>
+                              )}
+
+                              <span style={{ color: 'var(--text-muted)' }}>×</span>
+
+                              {isEditingReps ? (
+                                <input
+                                  type="number"
+                                  inputMode="numeric"
+                                  autoFocus
+                                  value={draftVal}
+                                  onChange={(e) => setDraftVal(e.target.value)}
+                                  onBlur={() => void commitInlineEdit(selectedSession, s)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') void commitInlineEdit(selectedSession, s)
+                                    if (e.key === 'Escape') setEditingCell(null)
+                                  }}
+                                  aria-label="Edit reps"
+                                  className="tabular-nums h-9 w-16 rounded-lg border px-2 text-center text-sm font-semibold"
+                                  style={{
+                                    backgroundColor: 'var(--bg-input)',
+                                    borderColor: 'var(--accent-emerald)',
+                                    color: 'var(--text-primary)',
+                                  }}
+                                />
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => startInlineEdit(s, 'reps')}
+                                  className="tabular-nums min-h-[34px] rounded-lg px-2 font-medium transition-colors hover:bg-[var(--bg-surface-muted)]"
+                                  style={{ color: 'var(--text-primary)' }}
+                                  title="Tap to edit reps"
+                                >
+                                  {s.reps} reps
+                                </button>
+                              )}
+
+                              {s.rir !== null && (
+                                <span className="tabular-nums text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                                  @{s.rir}
+                                </span>
+                              )}
+                            </div>
+
+                            {(s.is_pr_weight || s.is_pr_reps || s.is_pr_e1rm) && (
+                              <span
+                                className="rounded px-1.5 py-0.5 text-[10px] font-medium"
+                                style={{
+                                  backgroundColor: 'var(--accent-emerald-soft)',
+                                  color: 'var(--accent-emerald-text)',
+                                }}
+                              >
+                                PR
+                              </span>
+                            )}
+                          </div>
+                        )
+                      })}
+                    </div>
+
+                    {isChartOpen && (
+                      <div className="mt-3 border-t pt-3" style={{ borderColor: 'var(--border-subtle)' }}>
+                        <ExerciseProgressionChart
+                          sessions={sessions}
+                          exerciseName={ex.exercise_name}
+                          unit={unit}
+                          compact
+                        />
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+
+            <div className="flex justify-end pt-2">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => void handleDelete()}
+                className="flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl px-4 text-xs font-medium disabled:opacity-60"
+                style={{
+                  backgroundColor: 'var(--accent-danger-soft)',
+                  color: 'var(--accent-danger-text)',
+                }}
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                {deleting ? 'Deleting...' : 'Delete Session'}
+              </button>
             </div>
           </div>
         )}

@@ -16,6 +16,7 @@ import { formatIncrement } from '../lib/units'
 import type { SaveRoutineExerciseInput } from '../services/cloudApi'
 import {
   MUSCLE_GROUPS,
+  normalizeMuscleGroup,
   type CustomExercise,
   type ExerciseTemplate,
   type MuscleGroup,
@@ -103,7 +104,7 @@ export function RoutinesPage({
       (routine.exercises ?? []).map((ex, idx) => ({
         tempId: ex.id,
         exercise_name: ex.exercise_name,
-        muscle_group: ex.muscle_group,
+        muscle_group: normalizeMuscleGroup(ex.muscle_group),
         target_sets: ex.target_sets,
         target_rep_min: ex.target_rep_min,
         target_rep_max: ex.target_rep_max,

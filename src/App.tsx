@@ -42,6 +42,7 @@ import {
   saveRoutine,
   seedSampleData,
   updateSessionNotesAndSets,
+  updateSingleSetLog,
   upsertBodyweightLog,
   type SaveRoutineExerciseInput,
 } from './services/cloudApi'
@@ -51,6 +52,7 @@ import type {
   ActiveWorkoutDraft,
   BodyweightLog,
   CustomExercise,
+  ExerciseTemplate,
   MuscleGroup,
   NavTab,
   Routine,
@@ -170,69 +172,110 @@ function AuthenticatedApp() {
     }
   }, [flushSyncQueue])
 
-  // Start routine or empty workout with smart Auto-Coach pre-fills
+  // Start routine, empty session, or instant single-exercise log with Last memory pre-filled
   const handleStartRoutine = useCallback(
-    (routine: Routine | null) => {
-      const exercises: ActiveExerciseDraft[] = routine
-        ? (routine.exercises ?? []).map((ex) => {
-            const prevSets = getPreviousSetsForExercise(sessions, ex.exercise_name)
-            const rec = evaluateProgression({
-              sessions,
-              exerciseName: ex.exercise_name,
-              targetRepMin: ex.target_rep_min,
-              targetRepMax: ex.target_rep_max,
-              targetRir: ex.target_rir,
-              isToFailure: ex.is_to_failure,
-              weightIncrementKg: Number(ex.weight_increment_kg),
-              unit,
-            })
+    (routine: Routine | null, initialExercise?: ExerciseTemplate) => {
+      const buildDraftExercise = (spec: {
+        idSuffix: string
+        exercise_name: string
+        muscle_group: MuscleGroup
+        target_sets: number
+        target_rep_min: number
+        target_rep_max: number
+        target_rir: number
+        is_to_failure: boolean
+        weight_increment_kg: number
+        default_rest_seconds: number
+        form_notes: string | null
+      }): ActiveExerciseDraft => {
+        const prevSets = getPreviousSetsForExercise(sessions, spec.exercise_name)
+        const rec = evaluateProgression({
+          sessions,
+          exerciseName: spec.exercise_name,
+          targetRepMin: spec.target_rep_min,
+          targetRepMax: spec.target_rep_max,
+          targetRir: spec.target_rir,
+          isToFailure: spec.is_to_failure,
+          weightIncrementKg: spec.weight_increment_kg,
+          unit,
+        })
 
-            const sets: ActiveSetDraft[] = Array.from({ length: ex.target_sets }, (_, idx) => {
-              const prevWorking = prevSets.filter((p) => p.set_type === 'working')
-              const prev = prevWorking[idx] ?? prevWorking[prevWorking.length - 1] ?? null
-              const suggestedWt = rec.suggestedWeightKg ?? prev?.weight_kg ?? 0
-              const suggestedReps =
-                rec.status === 'increase' ? ex.target_rep_min : prev?.reps ?? ex.target_rep_min
+        const prevWorking = prevSets.filter((p) => p.set_type === 'working')
+        const sets: ActiveSetDraft[] = Array.from({ length: spec.target_sets }, (_, idx) => {
+          const prev = prevWorking[idx] ?? prevWorking[prevWorking.length - 1] ?? null
+          const initialWt = prev?.weight_kg ?? rec.suggestedWeightKg ?? 0
+          const initialReps = prev?.reps ?? spec.target_rep_min
+          return {
+            id: `set_${Date.now()}_${spec.idSuffix}_${idx}`,
+            set_number: idx + 1,
+            set_type: 'working',
+            weight_kg: initialWt,
+            reps: initialReps,
+            rir: prev?.rir ?? (spec.is_to_failure ? 0 : spec.target_rir),
+            completed: false,
+            is_pr_weight: false,
+            is_pr_reps: false,
+            is_pr_e1rm: false,
+            completed_at: null,
+            previous: prev ? { weight_kg: prev.weight_kg, reps: prev.reps, rir: prev.rir } : null,
+          }
+        })
 
-              return {
-                id: `set_${Date.now()}_${ex.id}_${idx}`,
-                set_number: idx + 1,
-                set_type: 'working',
-                weight_kg: suggestedWt,
-                reps: suggestedReps,
-                rir: ex.is_to_failure ? 0 : ex.target_rir,
-                completed: false,
-                is_pr_weight: false,
-                is_pr_reps: false,
-                is_pr_e1rm: false,
-                completed_at: null,
-                previous: prev
-                  ? { weight_kg: prev.weight_kg, reps: prev.reps, rir: prev.rir }
-                  : null,
-              }
-            })
+        return {
+          id: `ex_${spec.idSuffix}_${Date.now()}`,
+          exercise_name: spec.exercise_name,
+          muscle_group: spec.muscle_group,
+          target_sets: spec.target_sets,
+          target_rep_min: spec.target_rep_min,
+          target_rep_max: spec.target_rep_max,
+          target_rir: spec.target_rir,
+          is_to_failure: spec.is_to_failure,
+          weight_increment_kg: spec.weight_increment_kg,
+          default_rest_seconds: spec.default_rest_seconds,
+          form_notes: spec.form_notes,
+          sets,
+        }
+      }
 
-            return {
-              id: `ex_${ex.id}_${Date.now()}`,
-              exercise_name: ex.exercise_name,
-              muscle_group: ex.muscle_group,
-              target_sets: ex.target_sets,
-              target_rep_min: ex.target_rep_min,
-              target_rep_max: ex.target_rep_max,
-              target_rir: ex.target_rir,
-              is_to_failure: ex.is_to_failure,
-              weight_increment_kg: Number(ex.weight_increment_kg),
-              default_rest_seconds: ex.default_rest_seconds,
-              form_notes: ex.form_notes,
-              sets,
-            }
+      let exercises: ActiveExerciseDraft[] = []
+      if (routine) {
+        exercises = (routine.exercises ?? []).map((ex) =>
+          buildDraftExercise({
+            idSuffix: ex.id,
+            exercise_name: ex.exercise_name,
+            muscle_group: ex.muscle_group,
+            target_sets: ex.target_sets,
+            target_rep_min: ex.target_rep_min,
+            target_rep_max: ex.target_rep_max,
+            target_rir: ex.target_rir,
+            is_to_failure: ex.is_to_failure,
+            weight_increment_kg: Number(ex.weight_increment_kg),
+            default_rest_seconds: ex.default_rest_seconds,
+            form_notes: ex.form_notes,
           })
-        : []
+        )
+      } else if (initialExercise) {
+        exercises = [
+          buildDraftExercise({
+            idSuffix: 'quick',
+            exercise_name: initialExercise.name,
+            muscle_group: initialExercise.muscle_group,
+            target_sets: 3,
+            target_rep_min: 8,
+            target_rep_max: 12,
+            target_rir: 1,
+            is_to_failure: false,
+            weight_increment_kg: initialExercise.default_increment_kg,
+            default_rest_seconds: defaultRestSeconds,
+            form_notes: initialExercise.notes ?? null,
+          }),
+        ]
+      }
 
       const draft: ActiveWorkoutDraft = {
         sessionId: `draft_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
         routine_id: routine?.id ?? null,
-        routine_name: routine?.name ?? 'Custom Workout',
+        routine_name: routine?.name ?? (initialExercise ? initialExercise.name : 'Today’s Session'),
         started_at: new Date().toISOString(),
         notes: '',
         exercises,
@@ -241,9 +284,55 @@ function AuthenticatedApp() {
       }
       handleChangeDraft(draft)
       setActiveTab('workout')
-      showToast(`Started ${draft.routine_name}`, 'info', 2200)
     },
-    [sessions, unit, handleChangeDraft, showToast]
+    [sessions, unit, defaultRestSeconds, handleChangeDraft]
+  )
+
+  // Optimistic inline edit for any logged set in History with automatic rollback on network error
+  const handleInlineEditSet = useCallback(
+    async (
+      sessionId: string,
+      setId: string,
+      patch: { weight_kg: number; reps: number; rir: number | null }
+    ) => {
+      const previousSessions = sessions
+      let nextVolumeKg = 0
+
+      const optimisticSessions = sessions.map((session) => {
+        if (session.id !== sessionId) return session
+        let volume = 0
+        const updatedExercises = (session.exercises ?? []).map((ex) => ({
+          ...ex,
+          sets: (ex.sets ?? []).map((s) => {
+            const nextSet = s.id === setId ? { ...s, ...patch } : s
+            if (nextSet.completed && nextSet.set_type !== 'warmup') {
+              volume += nextSet.weight_kg * nextSet.reps
+            }
+            return nextSet
+          }),
+        }))
+        nextVolumeKg = Math.round(volume * 100) / 100
+        return {
+          ...session,
+          total_volume_kg: nextVolumeKg,
+          exercises: updatedExercises,
+        }
+      })
+
+      setSessions(optimisticSessions)
+      try {
+        await updateSingleSetLog(userId, setId, sessionId, patch, nextVolumeKg)
+        showToast('Saved to cloud', 'success', 1600)
+      } catch (err) {
+        setSessions(previousSessions)
+        showToast(
+          err instanceof Error ? `Reverted — ${err.message}` : 'Sync failed — change reverted.',
+          'error',
+          3800
+        )
+      }
+    },
+    [sessions, userId, showToast]
   )
 
   const handleFinishWorkout = async () => {
@@ -462,9 +551,12 @@ function AuthenticatedApp() {
             <HistoryPage
               sessions={sessions}
               unit={unit}
-              onUpdateSession={async (session, notes, editedSets) => {
-                await updateSessionNotesAndSets(userId, session, notes, editedSets)
-                setSessions(await fetchWorkoutSessions(userId))
+              onInlineEditSet={handleInlineEditSet}
+              onUpdateSessionNotes={async (session, notes) => {
+                await updateSessionNotesAndSets(userId, session, notes, {})
+                setSessions((prev) =>
+                  prev.map((s) => (s.id === session.id ? { ...s, notes: notes.trim() || null } : s))
+                )
               }}
               onDeleteSession={async (sessionId) => {
                 await deleteWorkoutSession(userId, sessionId)

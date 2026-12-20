@@ -29,7 +29,7 @@ export const SAMPLE_ROUTINES: SeedRoutineSpec[] = [
     notes: 'Upper chest bias, controlled eccentrics.',
     exercises: [
       {
-        exercise_name: 'Incline Dumbbell Press',
+        exercise_name: 'Incline Dumbbell Bench Press',
         muscle_group: 'Chest',
         target_sets: 3,
         target_rep_min: 8,
@@ -50,11 +50,11 @@ export const SAMPLE_ROUTINES: SeedRoutineSpec[] = [
         is_to_failure: false,
         weight_increment_kg: 2.5,
         default_rest_seconds: 180,
-        form_notes: 'Leg drive, slight arch, touch lower chest.',
+        form_notes: 'Leg drive, slight arch, touch mid-sternum.',
       },
       {
         exercise_name: 'Cable Lateral Raise',
-        muscle_group: 'Shoulders',
+        muscle_group: 'Side Delts',
         target_sets: 3,
         target_rep_min: 12,
         target_rep_max: 15,
@@ -86,8 +86,8 @@ export const SAMPLE_ROUTINES: SeedRoutineSpec[] = [
     notes: 'Lat width + mid-back density.',
     exercises: [
       {
-        exercise_name: 'Lat Pulldown (Wide Grip)',
-        muscle_group: 'Back Width',
+        exercise_name: 'Wide-Grip Lat Pulldown',
+        muscle_group: 'Lats',
         target_sets: 3,
         target_rep_min: 8,
         target_rep_max: 12,
@@ -99,7 +99,7 @@ export const SAMPLE_ROUTINES: SeedRoutineSpec[] = [
       },
       {
         exercise_name: 'Chest-Supported T-Bar Row',
-        muscle_group: 'Back Thickness',
+        muscle_group: 'Mid-Back',
         target_sets: 3,
         target_rep_min: 8,
         target_rep_max: 12,
@@ -110,8 +110,8 @@ export const SAMPLE_ROUTINES: SeedRoutineSpec[] = [
         form_notes: 'Pause 1s at peak contraction.',
       },
       {
-        exercise_name: 'Face Pulls',
-        muscle_group: 'Back Thickness',
+        exercise_name: 'Cable Face Pulls',
+        muscle_group: 'Mid-Back',
         target_sets: 2,
         target_rep_min: 12,
         target_rep_max: 16,
@@ -179,7 +179,7 @@ export const SAMPLE_ROUTINES: SeedRoutineSpec[] = [
         form_notes: '2s eccentric, pause at top.',
       },
       {
-        exercise_name: 'Standing Calf Raise',
+        exercise_name: 'Standing Calf Raise (Machine)',
         muscle_group: 'Calves',
         target_sets: 3,
         target_rep_min: 10,
@@ -192,7 +192,7 @@ export const SAMPLE_ROUTINES: SeedRoutineSpec[] = [
       },
       {
         exercise_name: 'Cable Rope Crunch',
-        muscle_group: 'Abs',
+        muscle_group: 'Core',
         target_sets: 3,
         target_rep_min: 12,
         target_rep_max: 15,
@@ -232,22 +232,14 @@ export interface SeedSessionSpec {
   exerciseSets: Record<string, SeedSetSpec[]>
 }
 
-/**
- * 3 weeks of realistic Push/Pull/Legs progression showcasing ALL Auto-Coach states:
- * - Incline Dumbbell Press: Hit 10/10/10 @ 1 RIR last session -> triggers "Increase Weight"
- * - Barbell Bench Press: 80kg -> 77.5kg -> 75kg (2 consecutive dips) -> triggers amber "Fatigue check"
- * - Lat Pulldown: Moving up inside 8–12 range -> triggers "Push Reps"
- * - Hack Squat & RDL: Smooth progressive overload with real PRs!
- */
 export const SAMPLE_SESSIONS: SeedSessionSpec[] = [
-  // Week 1
   {
     daysAgo: 20,
     routineIndex: 0,
     durationSeconds: 3420,
     notes: 'Solid baseline push session.',
     exerciseSets: {
-      'Incline Dumbbell Press': [
+      'Incline Dumbbell Bench Press': [
         { set_type: 'warmup', weight_kg: 17.5, reps: 10, rir: 4 },
         { set_type: 'working', weight_kg: 27.5, reps: 9, rir: 1 },
         { set_type: 'working', weight_kg: 27.5, reps: 8, rir: 1 },
@@ -274,9 +266,9 @@ export const SAMPLE_SESSIONS: SeedSessionSpec[] = [
     daysAgo: 18,
     routineIndex: 1,
     durationSeconds: 3300,
-    notes: 'Great lat mind-muscle connection.',
+    notes: 'Great lat connection.',
     exerciseSets: {
-      'Lat Pulldown (Wide Grip)': [
+      'Wide-Grip Lat Pulldown': [
         { set_type: 'warmup', weight_kg: 40, reps: 10, rir: 4 },
         { set_type: 'working', weight_kg: 62.5, reps: 10, rir: 1 },
         { set_type: 'working', weight_kg: 62.5, reps: 9, rir: 1 },
@@ -287,7 +279,7 @@ export const SAMPLE_SESSIONS: SeedSessionSpec[] = [
         { set_type: 'working', weight_kg: 50, reps: 10, rir: 1 },
         { set_type: 'working', weight_kg: 50, reps: 9, rir: 1 },
       ],
-      'Face Pulls': [
+      'Cable Face Pulls': [
         { set_type: 'working', weight_kg: 20, reps: 14, rir: 1 },
         { set_type: 'working', weight_kg: 20, reps: 13, rir: 1 },
       ],
@@ -302,7 +294,7 @@ export const SAMPLE_SESSIONS: SeedSessionSpec[] = [
     daysAgo: 16,
     routineIndex: 2,
     durationSeconds: 3780,
-    notes: 'Deep hack squats, calves burned.',
+    notes: 'Deep hack squats, smooth tempo.',
     exerciseSets: {
       'Hack Squat': [
         { set_type: 'warmup', weight_kg: 60, reps: 8, rir: 4 },
@@ -319,7 +311,7 @@ export const SAMPLE_SESSIONS: SeedSessionSpec[] = [
         { set_type: 'working', weight_kg: 55, reps: 13, rir: 0 },
         { set_type: 'working', weight_kg: 55, reps: 12, rir: 0 },
       ],
-      'Standing Calf Raise': [
+      'Standing Calf Raise (Machine)': [
         { set_type: 'working', weight_kg: 60, reps: 12, rir: 1 },
         { set_type: 'working', weight_kg: 60, reps: 12, rir: 1 },
         { set_type: 'working', weight_kg: 60, reps: 11, rir: 1 },
@@ -331,14 +323,13 @@ export const SAMPLE_SESSIONS: SeedSessionSpec[] = [
       ],
     },
   },
-  // Week 2
   {
     daysAgo: 13,
     routineIndex: 0,
     durationSeconds: 3510,
-    notes: 'Incline felt strong; flat bench slightly tired.',
+    notes: 'Incline felt strong; flat bench slightly lighter.',
     exerciseSets: {
-      'Incline Dumbbell Press': [
+      'Incline Dumbbell Bench Press': [
         { set_type: 'warmup', weight_kg: 17.5, reps: 10, rir: 4 },
         { set_type: 'working', weight_kg: 27.5, reps: 10, rir: 1, is_pr_reps: true, is_pr_e1rm: true },
         { set_type: 'working', weight_kg: 27.5, reps: 9, rir: 1 },
@@ -367,7 +358,7 @@ export const SAMPLE_SESSIONS: SeedSessionSpec[] = [
     durationSeconds: 3260,
     notes: 'Added reps across pulldowns & rows.',
     exerciseSets: {
-      'Lat Pulldown (Wide Grip)': [
+      'Wide-Grip Lat Pulldown': [
         { set_type: 'warmup', weight_kg: 40, reps: 10, rir: 4 },
         { set_type: 'working', weight_kg: 65, reps: 9, rir: 1, is_pr_weight: true },
         { set_type: 'working', weight_kg: 65, reps: 9, rir: 1 },
@@ -378,7 +369,7 @@ export const SAMPLE_SESSIONS: SeedSessionSpec[] = [
         { set_type: 'working', weight_kg: 52.5, reps: 9, rir: 1 },
         { set_type: 'working', weight_kg: 52.5, reps: 9, rir: 1 },
       ],
-      'Face Pulls': [
+      'Cable Face Pulls': [
         { set_type: 'working', weight_kg: 20, reps: 15, rir: 1, is_pr_reps: true, is_pr_e1rm: true },
         { set_type: 'working', weight_kg: 20, reps: 15, rir: 1 },
       ],
@@ -393,7 +384,7 @@ export const SAMPLE_SESSIONS: SeedSessionSpec[] = [
     daysAgo: 9,
     routineIndex: 2,
     durationSeconds: 3840,
-    notes: 'Hack squat PR! RDLs felt locked in.',
+    notes: 'Hack squat PR. RDLs felt locked in.',
     exerciseSets: {
       'Hack Squat': [
         { set_type: 'warmup', weight_kg: 60, reps: 8, rir: 4 },
@@ -410,7 +401,7 @@ export const SAMPLE_SESSIONS: SeedSessionSpec[] = [
         { set_type: 'working', weight_kg: 57.5, reps: 13, rir: 0, is_pr_weight: true, is_pr_e1rm: true },
         { set_type: 'working', weight_kg: 57.5, reps: 12, rir: 0 },
       ],
-      'Standing Calf Raise': [
+      'Standing Calf Raise (Machine)': [
         { set_type: 'working', weight_kg: 62.5, reps: 13, rir: 1, is_pr_weight: true, is_pr_e1rm: true },
         { set_type: 'working', weight_kg: 62.5, reps: 12, rir: 1 },
         { set_type: 'working', weight_kg: 62.5, reps: 12, rir: 1 },
@@ -422,14 +413,13 @@ export const SAMPLE_SESSIONS: SeedSessionSpec[] = [
       ],
     },
   },
-  // Week 3 (most recent)
   {
     daysAgo: 5,
     routineIndex: 0,
     durationSeconds: 3600,
-    notes: 'Incline topped out the range! Front delts fatigued on flat bench.',
+    notes: 'Incline topped out the range. Easy lighter bench for recovery.',
     exerciseSets: {
-      'Incline Dumbbell Press': [
+      'Incline Dumbbell Bench Press': [
         { set_type: 'warmup', weight_kg: 17.5, reps: 10, rir: 4 },
         { set_type: 'working', weight_kg: 27.5, reps: 10, rir: 1 },
         { set_type: 'working', weight_kg: 27.5, reps: 10, rir: 1 },
@@ -456,9 +446,9 @@ export const SAMPLE_SESSIONS: SeedSessionSpec[] = [
     daysAgo: 3,
     routineIndex: 1,
     durationSeconds: 3390,
-    notes: 'Pulldowns feeling crisp; almost ready for 67.5 kg.',
+    notes: 'Pulldowns feeling crisp; close to a small bump.',
     exerciseSets: {
-      'Lat Pulldown (Wide Grip)': [
+      'Wide-Grip Lat Pulldown': [
         { set_type: 'warmup', weight_kg: 42.5, reps: 10, rir: 4 },
         { set_type: 'working', weight_kg: 65, reps: 11, rir: 1, is_pr_reps: true, is_pr_e1rm: true },
         { set_type: 'working', weight_kg: 65, reps: 10, rir: 1 },
@@ -469,7 +459,7 @@ export const SAMPLE_SESSIONS: SeedSessionSpec[] = [
         { set_type: 'working', weight_kg: 52.5, reps: 10, rir: 1 },
         { set_type: 'working', weight_kg: 52.5, reps: 10, rir: 1 },
       ],
-      'Face Pulls': [
+      'Cable Face Pulls': [
         { set_type: 'working', weight_kg: 21.25, reps: 14, rir: 1, is_pr_weight: true },
         { set_type: 'working', weight_kg: 21.25, reps: 13, rir: 1 },
       ],
@@ -484,7 +474,7 @@ export const SAMPLE_SESSIONS: SeedSessionSpec[] = [
     daysAgo: 1,
     routineIndex: 2,
     durationSeconds: 3720,
-    notes: 'Huge leg day energy! Ready to progress RDLs soon.',
+    notes: 'Smooth leg day energy.',
     exerciseSets: {
       'Hack Squat': [
         { set_type: 'warmup', weight_kg: 60, reps: 8, rir: 4 },
@@ -501,7 +491,7 @@ export const SAMPLE_SESSIONS: SeedSessionSpec[] = [
         { set_type: 'working', weight_kg: 57.5, reps: 15, rir: 0, is_pr_reps: true, is_pr_e1rm: true },
         { set_type: 'working', weight_kg: 57.5, reps: 14, rir: 0 },
       ],
-      'Standing Calf Raise': [
+      'Standing Calf Raise (Machine)': [
         { set_type: 'working', weight_kg: 62.5, reps: 14, rir: 1, is_pr_reps: true, is_pr_e1rm: true },
         { set_type: 'working', weight_kg: 62.5, reps: 13, rir: 1 },
         { set_type: 'working', weight_kg: 62.5, reps: 13, rir: 1 },
@@ -518,10 +508,10 @@ export const SAMPLE_SESSIONS: SeedSessionSpec[] = [
 export const SAMPLE_BODYWEIGHT: Array<{ daysAgo: number; weight_kg: number; notes: string }> = [
   { daysAgo: 20, weight_kg: 76.8, notes: 'Morning weigh-in' },
   { daysAgo: 17, weight_kg: 76.5, notes: '' },
-  { daysAgo: 14, weight_kg: 76.4, notes: 'Steady lean trend' },
+  { daysAgo: 14, weight_kg: 76.4, notes: 'Steady trend' },
   { daysAgo: 11, weight_kg: 76.2, notes: '' },
-  { daysAgo: 8, weight_kg: 76.0, notes: 'After leg day' },
+  { daysAgo: 8, weight_kg: 76.0, notes: '' },
   { daysAgo: 5, weight_kg: 75.8, notes: '' },
   { daysAgo: 2, weight_kg: 75.6, notes: 'Morning weigh-in' },
-  { daysAgo: 0, weight_kg: 75.5, notes: 'New 3-week low!' },
+  { daysAgo: 0, weight_kg: 75.5, notes: 'Steady new low' },
 ]
