@@ -22,7 +22,7 @@ export function RestTimerBar({
 
   return (
     <div
-      className="fixed inset-x-3 bottom-[72px] z-40 mx-auto max-w-lg overflow-hidden rounded-2xl border shadow-2xl backdrop-blur-md lg:bottom-6 lg:left-auto lg:right-6 lg:mx-0 lg:w-[360px]"
+      className="gpu-sticky fixed inset-x-3 bottom-[72px] z-40 mx-auto max-w-lg overflow-hidden rounded-2xl border shadow-xl lg:bottom-6 lg:left-auto lg:right-6 lg:mx-0 lg:w-[360px]"
       style={{
         backgroundColor: 'var(--bg-surface-elevated)',
         borderColor: 'var(--accent-emerald-border)',
@@ -30,12 +30,12 @@ export function RestTimerBar({
       role="region"
       aria-label="Rest timer"
     >
-      {/* Top progress track */}
-      <div className="h-1 w-full" style={{ backgroundColor: 'var(--bg-surface-muted)' }}>
+      {/* Top progress track (GPU-composited transform: scaleX) */}
+      <div className="h-1 w-full overflow-hidden" style={{ backgroundColor: 'var(--bg-surface-muted)' }}>
         <div
-          className="h-full transition-[width] duration-200 ease-linear"
+          className="h-full w-full origin-left transition-transform duration-200 ease-linear"
           style={{
-            width: `${Math.round(progress * 100)}%`,
+            transform: `scaleX(${Math.min(1, Math.max(0, progress))})`,
             backgroundColor: 'var(--accent-emerald)',
           }}
         />

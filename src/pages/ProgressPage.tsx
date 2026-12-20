@@ -250,16 +250,177 @@ export function ProgressPage({
     }
   }
 
-  // Theme-aware chart styling
-  const gridColor = theme === 'dark' ? '#23232A' : '#E2E4E9'
-  const axisColor = theme === 'dark' ? '#93939E' : '#5F646F'
-  const emeraldColor = theme === 'dark' ? '#10B981' : '#059669'
-  const tooltipBg = theme === 'dark' ? '#1A1A20' : '#FFFFFF'
-  const tooltipBorder = theme === 'dark' ? '#32323C' : '#CBD0D8'
-  const textColor = theme === 'dark' ? '#F4F4F5' : '#09090B'
+  // Memoized theme-aware chart styling to avoid unnecessary Recharts re-renders
+  const chartTheme = useMemo(() => {
+    const gridColor = theme === 'dark' ? '#23232A' : '#E2E4E9'
+    const axisColor = theme === 'dark' ? '#93939E' : '#5F646F'
+    const emeraldColor = theme === 'dark' ? '#10B981' : '#059669'
+    const tooltipBg = theme === 'dark' ? '#1A1A20' : '#FFFFFF'
+    const tooltipBorder = theme === 'dark' ? '#32323C' : '#CBD0D8'
+    const textColor = theme === 'dark' ? '#F4F4F5' : '#09090B'
+    return {
+      gridColor,
+      axisColor,
+      emeraldColor,
+      tickStyle: { fill: axisColor, fontSize: 11 },
+      tooltipStyle: {
+        backgroundColor: tooltipBg,
+        borderColor: tooltipBorder,
+        borderRadius: '12px',
+        color: textColor,
+        fontSize: '12px',
+      },
+      dotStyle: { r: 4, fill: emeraldColor, strokeWidth: 0 },
+      activeDotStyle: { r: 6, fill: emeraldColor },
+    }
+  }, [theme])
+  const { gridColor, emeraldColor, tickStyle, tooltipStyle, dotStyle, activeDotStyle } = chartTheme
+  const [showAllBw, setShowAllBw] = useState(false)
 
-  const totalTonnageInWindow = filteredSessions.reduce((acc, s) => acc + s.total_volume_kg, 0)
+  const totalTonnageInWindow = useMemo(
+    () => filteredSessions.reduce((acc, s) => acc + s.total_volume_kg, 0),
+    [filteredSessions]
+  )
   const latestBw = bodyweightLogs[0] ?? null
+
+  const exerciseChartNode = useMemo(() => {
+    if (exerciseChartData.length === 0) {
+      return (
+        <div className="flex h-full items-center justify-center rounded-xl border border-dashed text-sm" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}>
+          Log a workout (or seed 3 weeks of sample data in Settings) to see strength trends.
+        </div>
+      )
+    }
+    return (
+      <ResponsiveContainer width="100%" height="100%">
+        <LineChart data={exerciseChartData} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
+          <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
+          <XAxis dataKey="date" tick={tickStyle} stroke={gridColor} />
+          <YAxis tick={tickStyle} stroke={gridColor} domain={['auto', 'auto']} />
+          <Tooltip
+            contentStyle={tooltipStyle}
+            formatter={(value) => [`${value} ${unit}`, metric === 'e1rm' ? 'Est. 1RM' : metric === 'weight' ? 'Top Set' : 'Total Volume']}
+          />
+          <Line
+            type="monotone"
+            dataKey={metric}
+            stroke={emeraldColor}
+            strokeWidth={2.5}
+            isAnimationActive={false}
+            dot={dotStyle}
+            activeDot={activeDotStyle}
+          />
+        </LineChart>
+      </ResponsiveContainer>
+    )
+  }, [exerciseChartData, gridColor, tickStyle, tooltipStyle, unit, metric, emeraldColor, dotStyle, activeDotStyle])
+
+  const weeklyVolumeChartNode = useMemo(() => {
+    if (weeklyVolumeData.length === 0) {
+      return (
+        <div className="flex h-full items-center justify-center rounded-xl border border-dashed text-sm" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}>
+          No sessions in this timeframe.
+        </div>
+      )
+    }
+    return (
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart data={weeklyVolumeData} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
+          <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
+          <XAxis dataKey="week" tick={tickStyle} stroke={gridColor} />
+          <YAxis tick={tickStyle} stroke={gridColor} />
+          <Tooltip
+            contentStyle={tooltipStyle}
+            formatter={(value) => [`${Number(value).toLocaleString()} ${unit}`, 'Volume']}
+          />
+          <Bar
+            dataKey="volume"
+            fill={emeraldColor}
+            radius={[8, 8, 0, 0]}
+            maxBarSize={44}
+            isAnimationActive={false}
+          />
+        </BarChart>
+      </ResponsiveContainer>
+    )
+  }, [weeklyVolumeData, gridColor, tickStyle, tooltipStyle, unit, emeraldColor])
+
+  const muscleChartNode = useMemo(() => {
+    if (muscleDistributionData.length === 0) {
+      return (
+        <div className="flex h-full items-center justify-center rounded-xl border border-dashed text-sm" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}>
+          Complete workouts to see muscle group balance.
+        </div>
+      )
+    }
+    return (
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart
+          data={muscleDistributionData}
+          layout="vertical"
+          margin={{ top: 4, right: 18, left: 12, bottom: 4 }}
+        >
+          <CartesianGrid strokeDasharray="3 3" stroke={gridColor} horizontal={false} />
+          <XAxis type="number" tick={tickStyle} stroke={gridColor} />
+          <YAxis
+            type="category"
+            dataKey="muscle"
+            width={84}
+            tick={tickStyle}
+            stroke={gridColor}
+          />
+          <Tooltip
+            contentStyle={tooltipStyle}
+            formatter={(value) => [`${value} sets/wk`, 'Working sets']}
+          />
+          <Bar
+            dataKey="setsPerWeek"
+            fill={emeraldColor}
+            radius={[0, 8, 8, 0]}
+            maxBarSize={22}
+            isAnimationActive={false}
+          />
+        </BarChart>
+      </ResponsiveContainer>
+    )
+  }, [muscleDistributionData, gridColor, tickStyle, tooltipStyle, emeraldColor])
+
+  const bodyweightChartNode = useMemo(() => {
+    if (filteredBw.length === 0) {
+      return (
+        <div className="flex h-full items-center justify-center rounded-xl border border-dashed text-sm" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}>
+          Log your first weigh-in above to track your trend.
+        </div>
+      )
+    }
+    return (
+      <ResponsiveContainer width="100%" height="100%">
+        <AreaChart data={filteredBw} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
+          <defs>
+            <linearGradient id="bwFill" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="5%" stopColor={emeraldColor} stopOpacity={0.28} />
+              <stop offset="95%" stopColor={emeraldColor} stopOpacity={0.02} />
+            </linearGradient>
+          </defs>
+          <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
+          <XAxis dataKey="dateLabel" tick={tickStyle} stroke={gridColor} />
+          <YAxis tick={tickStyle} stroke={gridColor} domain={['dataMin - 1', 'dataMax + 1']} />
+          <Tooltip
+            contentStyle={tooltipStyle}
+            formatter={(value) => [`${value} ${unit}`, 'Body Weight']}
+          />
+          <Area
+            type="monotone"
+            dataKey="displayWeight"
+            stroke={emeraldColor}
+            strokeWidth={2.5}
+            fill="url(#bwFill)"
+            isAnimationActive={false}
+          />
+        </AreaChart>
+      </ResponsiveContainer>
+    )
+  }, [filteredBw, gridColor, tickStyle, tooltipStyle, unit, emeraldColor])
 
   return (
     <div className="space-y-5">
@@ -284,7 +445,7 @@ export function ProgressPage({
               type="button"
               onClick={() => setTimeframe(tf)}
               aria-pressed={timeframe === tf}
-              className="min-h-[38px] rounded-lg px-3.5 text-xs font-semibold transition"
+              className="min-h-[38px] rounded-lg px-3.5 text-xs font-semibold transition-colors"
               style={
                 timeframe === tf
                   ? { backgroundColor: 'var(--accent-emerald)', color: '#FFFFFF' }
@@ -329,7 +490,7 @@ export function ProgressPage({
       </section>
 
       {/* 1. Exercise Progression Chart */}
-      <section className="surface-card p-4 sm:p-5" aria-label="Exercise progression chart">
+      <section className="surface-card cv-card pan-y-card p-4 sm:p-5" aria-label="Exercise progression chart">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="flex items-center gap-2 text-base font-bold">
@@ -376,7 +537,7 @@ export function ProgressPage({
                   key={key}
                   type="button"
                   onClick={() => setMetric(key)}
-                  className="min-h-[34px] rounded-lg px-2.5 text-xs font-semibold transition"
+                  className="min-h-[34px] rounded-lg px-2.5 text-xs font-semibold transition-colors"
                   style={
                     metric === key
                       ? { backgroundColor: 'var(--bg-surface-elevated)', color: 'var(--accent-emerald-text)' }
@@ -391,76 +552,23 @@ export function ProgressPage({
         </div>
 
         <div className="mt-4 h-64 w-full" role="img" aria-label={`Line chart showing ${metric} progression for ${activeExercise}`}>
-          {exerciseChartData.length === 0 ? (
-            <div className="flex h-full items-center justify-center rounded-xl border border-dashed text-sm" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}>
-              Log a workout (or seed 3 weeks of sample data in Settings) to see strength trends.
-            </div>
-          ) : (
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={exerciseChartData} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
-                <XAxis dataKey="date" tick={{ fill: axisColor, fontSize: 11 }} stroke={gridColor} />
-                <YAxis tick={{ fill: axisColor, fontSize: 11 }} stroke={gridColor} domain={['auto', 'auto']} />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: tooltipBg,
-                    borderColor: tooltipBorder,
-                    borderRadius: '12px',
-                    color: textColor,
-                    fontSize: '12px',
-                  }}
-                  formatter={(value) => [`${value} ${unit}`, metric === 'e1rm' ? 'Est. 1RM' : metric === 'weight' ? 'Top Set' : 'Total Volume']}
-                />
-                <Line
-                  type="monotone"
-                  dataKey={metric}
-                  stroke={emeraldColor}
-                  strokeWidth={2.5}
-                  dot={{ r: 4, fill: emeraldColor, strokeWidth: 0 }}
-                  activeDot={{ r: 6, fill: emeraldColor }}
-                />
-              </LineChart>
-            </ResponsiveContainer>
-          )}
+          {exerciseChartNode}
         </div>
       </section>
 
       {/* 2. Weekly Volume + Consistency Heatmap */}
       <div className="grid gap-4 lg:grid-cols-2">
-        <section className="surface-card p-4 sm:p-5" aria-label="Weekly tonnage chart">
+        <section className="surface-card cv-card pan-y-card p-4 sm:p-5" aria-label="Weekly tonnage chart">
           <h2 className="text-base font-bold">Weekly Volume ({unit})</h2>
           <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
             Total working set tonnage aggregated per week.
           </p>
           <div className="mt-4 h-56 w-full" role="img" aria-label="Bar chart of weekly tonnage volume">
-            {weeklyVolumeData.length === 0 ? (
-              <div className="flex h-full items-center justify-center rounded-xl border border-dashed text-sm" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}>
-                No sessions in this timeframe.
-              </div>
-            ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={weeklyVolumeData} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
-                  <XAxis dataKey="week" tick={{ fill: axisColor, fontSize: 11 }} stroke={gridColor} />
-                  <YAxis tick={{ fill: axisColor, fontSize: 11 }} stroke={gridColor} />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: tooltipBg,
-                      borderColor: tooltipBorder,
-                      borderRadius: '12px',
-                      color: textColor,
-                      fontSize: '12px',
-                    }}
-                    formatter={(value) => [`${Number(value).toLocaleString()} ${unit}`, 'Volume']}
-                  />
-                  <Bar dataKey="volume" fill={emeraldColor} radius={[8, 8, 0, 0]} maxBarSize={44} />
-                </BarChart>
-              </ResponsiveContainer>
-            )}
+            {weeklyVolumeChartNode}
           </div>
         </section>
 
-        <section className="surface-card p-4 sm:p-5" aria-label="8-week consistency heatmap">
+        <section className="surface-card cv-card pan-y-card p-4 sm:p-5" aria-label="8-week consistency heatmap">
           <h2 className="text-base font-bold">8-Week Consistency</h2>
           <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
             Daily completed sets across the last 56 days.
@@ -485,7 +593,7 @@ export function ProgressPage({
                   role="gridcell"
                   title={`${day.label}: ${day.sets} sets`}
                   aria-label={`${day.label}: ${day.sets} completed sets`}
-                  className="aspect-square rounded-md transition"
+                  className="aspect-square rounded-md"
                   style={{ backgroundColor: bg }}
                 />
               )
@@ -503,51 +611,18 @@ export function ProgressPage({
       </div>
 
       {/* 3. Muscle Group Volume Distribution */}
-      <section className="surface-card p-4 sm:p-5" aria-label="Muscle group weekly volume distribution">
+      <section className="surface-card cv-card pan-y-card p-4 sm:p-5" aria-label="Muscle group weekly volume distribution">
         <h2 className="text-base font-bold">Muscle Group Distribution (Sets / Week)</h2>
         <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
           Average weekly working sets per muscle group to track hypertrophy balance and recovery.
         </p>
         <div className="mt-4 h-64 w-full" role="img" aria-label="Horizontal bar chart of weekly working sets per muscle group">
-          {muscleDistributionData.length === 0 ? (
-            <div className="flex h-full items-center justify-center rounded-xl border border-dashed text-sm" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}>
-              Complete workouts to see muscle group balance.
-            </div>
-          ) : (
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart
-                data={muscleDistributionData}
-                layout="vertical"
-                margin={{ top: 4, right: 18, left: 12, bottom: 4 }}
-              >
-                <CartesianGrid strokeDasharray="3 3" stroke={gridColor} horizontal={false} />
-                <XAxis type="number" tick={{ fill: axisColor, fontSize: 11 }} stroke={gridColor} />
-                <YAxis
-                  type="category"
-                  dataKey="muscle"
-                  width={84}
-                  tick={{ fill: axisColor, fontSize: 11 }}
-                  stroke={gridColor}
-                />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: tooltipBg,
-                    borderColor: tooltipBorder,
-                    borderRadius: '12px',
-                    color: textColor,
-                    fontSize: '12px',
-                  }}
-                  formatter={(value) => [`${value} sets/wk`, 'Working sets']}
-                />
-                <Bar dataKey="setsPerWeek" fill={emeraldColor} radius={[0, 8, 8, 0]} maxBarSize={22} />
-              </BarChart>
-            </ResponsiveContainer>
-          )}
+          {muscleChartNode}
         </div>
       </section>
 
       {/* 4. Body Weight Tracker */}
-      <section className="surface-card p-4 sm:p-5" aria-label="Body weight tracker">
+      <section className="surface-card cv-card pan-y-card p-4 sm:p-5" aria-label="Body weight tracker">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="flex items-center gap-2 text-base font-bold">
@@ -604,71 +679,48 @@ export function ProgressPage({
         </form>
 
         <div className="mt-4 h-52 w-full" role="img" aria-label="Area chart of body weight trend">
-          {filteredBw.length === 0 ? (
-            <div className="flex h-full items-center justify-center rounded-xl border border-dashed text-sm" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}>
-              Log your first weigh-in above to track your trend.
-            </div>
-          ) : (
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={filteredBw} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="bwFill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor={emeraldColor} stopOpacity={0.28} />
-                    <stop offset="95%" stopColor={emeraldColor} stopOpacity={0.02} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke={gridColor} vertical={false} />
-                <XAxis dataKey="dateLabel" tick={{ fill: axisColor, fontSize: 11 }} stroke={gridColor} />
-                <YAxis tick={{ fill: axisColor, fontSize: 11 }} stroke={gridColor} domain={['dataMin - 1', 'dataMax + 1']} />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: tooltipBg,
-                    borderColor: tooltipBorder,
-                    borderRadius: '12px',
-                    color: textColor,
-                    fontSize: '12px',
-                  }}
-                  formatter={(value) => [`${value} ${unit}`, 'Body Weight']}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="displayWeight"
-                  stroke={emeraldColor}
-                  strokeWidth={2.5}
-                  fill="url(#bwFill)"
-                />
-              </AreaChart>
-            </ResponsiveContainer>
-          )}
+          {bodyweightChartNode}
         </div>
 
-        {/* Recent weigh-ins */}
+        {/* Recent weigh-ins (flat inline list — no nested scroll trap) */}
         {bodyweightLogs.length > 0 && (
-          <div className="mt-4 max-h-48 divide-y overflow-y-auto rounded-xl border" style={{ borderColor: 'var(--border-subtle)' }}>
-            {bodyweightLogs.slice(0, 10).map((b) => (
-              <div key={b.id} className="flex items-center justify-between gap-2 px-3 py-2 text-sm" style={{ borderColor: 'var(--border-subtle)' }}>
-                <div className="min-w-0">
-                  <span className="tabular-nums font-medium">{formatShortDate(`${b.logged_date}T12:00:00`)}</span>
-                  {b.notes && (
-                    <span className="ml-2 text-xs" style={{ color: 'var(--text-muted)' }}>
-                      {b.notes}
-                    </span>
-                  )}
+          <div className="mt-4 space-y-2">
+            <div className="divide-y rounded-xl border" style={{ borderColor: 'var(--border-subtle)' }}>
+              {(showAllBw ? bodyweightLogs : bodyweightLogs.slice(0, 6)).map((b) => (
+                <div key={b.id} className="flex items-center justify-between gap-2 px-3 py-2 text-sm" style={{ borderColor: 'var(--border-subtle)' }}>
+                  <div className="min-w-0">
+                    <span className="tabular-nums font-medium">{formatShortDate(`${b.logged_date}T12:00:00`)}</span>
+                    {b.notes && (
+                      <span className="ml-2 text-xs" style={{ color: 'var(--text-muted)' }}>
+                        {b.notes}
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="tabular-nums font-semibold">{formatWeight(b.weight_kg, unit, true)}</span>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteBodyweight(b.id)}
+                      className="btn-touch flex h-8 w-8 items-center justify-center rounded-lg"
+                      style={{ color: 'var(--text-muted)' }}
+                      aria-label={`Delete weigh-in for ${b.logged_date}`}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    </button>
+                  </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <span className="tabular-nums font-semibold">{formatWeight(b.weight_kg, unit, true)}</span>
-                  <button
-                    type="button"
-                    onClick={() => onDeleteBodyweight(b.id)}
-                    className="btn-touch flex h-8 w-8 items-center justify-center rounded-lg"
-                    style={{ color: 'var(--text-muted)' }}
-                    aria-label={`Delete weigh-in for ${b.logged_date}`}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
-                </div>
-              </div>
-            ))}
+              ))}
+            </div>
+            {bodyweightLogs.length > 6 && (
+              <button
+                type="button"
+                onClick={() => setShowAllBw((prev) => !prev)}
+                className="min-h-[40px] w-full rounded-xl border text-xs font-semibold transition-opacity hover:opacity-80"
+                style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
+              >
+                {showAllBw ? 'Show fewer' : `Show all ${bodyweightLogs.length} weigh-ins`}
+              </button>
+            )}
           </div>
         )}
       </section>

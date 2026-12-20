@@ -250,7 +250,7 @@ export function HistoryPage({
               key={session.id}
               type="button"
               onClick={() => openSession(session)}
-              className="surface-card block w-full p-4 text-left transition hover:border-[var(--border-strong)] sm:p-5"
+              className="surface-card cv-history-card pan-y-card block w-full p-4 text-left transition-colors hover:border-[var(--border-strong)] sm:p-5"
             >
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>

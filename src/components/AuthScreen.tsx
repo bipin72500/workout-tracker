@@ -52,7 +52,7 @@ export function AuthScreen() {
 
   return (
     <main
-      className="flex min-h-screen flex-col items-center justify-center px-4 py-10"
+      className="flex min-h-dvh flex-col items-center justify-center px-4 py-10"
       style={{ backgroundColor: 'var(--bg-canvas)', color: 'var(--text-primary)' }}
     >
       <div className="fixed right-4 top-4">

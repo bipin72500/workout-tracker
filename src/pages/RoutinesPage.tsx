@@ -258,7 +258,7 @@ export function RoutinesPage({
       ) : (
         <div className="space-y-3">
           {routines.map((routine, idx) => (
-            <article key={routine.id} className="surface-card p-4 sm:p-5">
+            <article key={routine.id} className="surface-card cv-card pan-y-card p-4 sm:p-5">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">

@@ -524,7 +524,7 @@ function AppGate() {
   if (loading) {
     return (
       <main
-        className="flex min-h-screen items-center justify-center p-6"
+        className="flex min-h-dvh items-center justify-center p-6"
         style={{ backgroundColor: 'var(--bg-canvas)', color: 'var(--text-primary)' }}
       >
         <div className="flex flex-col items-center gap-3">

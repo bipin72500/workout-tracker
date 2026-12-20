@@ -38,7 +38,7 @@ export function Modal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/65 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/72 p-0 sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
@@ -47,7 +47,7 @@ export function Modal({
       }}
     >
       <div
-        className={`animate-slide-up flex max-h-[92vh] w-full flex-col overflow-hidden rounded-t-2xl border sm:rounded-2xl ${maxWidthClass}`}
+        className={`animate-slide-up flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-2xl border sm:rounded-2xl ${maxWidthClass}`}
         style={{
           backgroundColor: 'var(--bg-surface)',
           borderColor: 'var(--border-subtle)',
@@ -71,14 +71,14 @@ export function Modal({
           <button
             type="button"
             onClick={onClose}
-            className="btn-touch flex shrink-0 items-center justify-center rounded-xl transition hover:opacity-80"
+            className="btn-touch flex shrink-0 items-center justify-center rounded-xl transition-opacity hover:opacity-80"
             style={{ backgroundColor: 'var(--bg-surface-muted)', color: 'var(--text-secondary)' }}
             aria-label={`Close ${title}`}
           >
             <X className="h-5 w-5" aria-hidden="true" />
           </button>
         </div>
-        <div className="flex-1 overflow-y-auto px-5 py-4">{children}</div>
+        <div className="scroll-touch flex-1 overflow-y-auto px-5 py-4">{children}</div>
       </div>
     </div>
   )

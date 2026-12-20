@@ -17,7 +17,7 @@ export function SetupScreen() {
 
   return (
     <main
-      className="flex min-h-screen items-center justify-center p-4 sm:p-6"
+      className="flex min-h-dvh items-center justify-center p-4 sm:p-6"
       style={{ backgroundColor: 'var(--bg-canvas)', color: 'var(--text-primary)' }}
     >
       <section className="surface-card w-full max-w-xl p-6 sm:p-8">

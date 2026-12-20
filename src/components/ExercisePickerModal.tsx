@@ -304,7 +304,7 @@ export function ExercisePickerModal({
           </div>
 
           {/* Muscle filter chips */}
-          <div className="flex gap-1.5 overflow-x-auto pb-1">
+          <div className="scroll-x-contain flex gap-1.5 overflow-x-auto pb-1">
             {(['All', ...MUSCLE_GROUPS] as const).map((group) => {
               const active = selectedMuscle === group
               return (
@@ -333,8 +333,8 @@ export function ExercisePickerModal({
             })}
           </div>
 
-          {/* Results */}
-          <div className="max-h-[46vh] space-y-1.5 overflow-y-auto pr-1">
+          {/* Results (single scroll container via Modal body; content-visibility keeps 55+ rows crisp) */}
+          <div className="space-y-1.5">
             {filtered.length === 0 ? (
               <div className="py-8 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
                 No matching exercises. Tap <strong>Custom</strong> to add it to your cloud library.
@@ -343,7 +343,7 @@ export function ExercisePickerModal({
               filtered.map((ex) => (
                 <div
                   key={`${ex.isCustom ? 'c' : 'b'}_${ex.name}`}
-                  className="flex items-center gap-2 rounded-xl border p-1 transition"
+                  className="cv-row pan-y-card flex items-center gap-2 rounded-xl border p-1"
                   style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface-elevated)' }}
                 >
                   <button

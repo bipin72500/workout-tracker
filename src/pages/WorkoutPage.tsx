@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 import {
   AlertTriangle,
   ArrowDown,
@@ -76,6 +76,31 @@ interface WorkoutPageProps {
   finishing: boolean
 }
 
+const SessionElapsedClock = memo(function SessionElapsedClock({ startedAt }: { startedAt: string }) {
+  const [elapsedSeconds, setElapsedSeconds] = useState(() =>
+    Math.max(0, Math.floor((Date.now() - new Date(startedAt).getTime()) / 1000))
+  )
+
+  useEffect(() => {
+    const tick = () => {
+      setElapsedSeconds(Math.max(0, Math.floor((Date.now() - new Date(startedAt).getTime()) / 1000)))
+    }
+    const startId = window.setTimeout(tick, 0)
+    const id = window.setInterval(tick, 1000)
+    return () => {
+      window.clearTimeout(startId)
+      window.clearInterval(id)
+    }
+  }, [startedAt])
+
+  return (
+    <span className="tabular-nums inline-flex items-center gap-1 font-medium" style={{ color: 'var(--text-secondary)' }}>
+      <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+      {formatDuration(elapsedSeconds)}
+    </span>
+  )
+})
+
 function nextSetType(current: SetType): SetType {
   if (current === 'working') return 'warmup'
   if (current === 'warmup') return 'drop'
@@ -101,30 +126,36 @@ export function WorkoutPage({
   finishing,
 }: WorkoutPageProps) {
   const { showToast } = useToast()
-  const [elapsedSeconds, setElapsedSeconds] = useState(0)
   const [pickerOpen, setPickerOpen] = useState(false)
   const [swapExerciseId, setSwapExerciseId] = useState<string | null>(null)
+  const [dragArmedIndex, setDragArmedIndex] = useState<number | null>(null)
   const [dragIndex, setDragIndex] = useState<number | null>(null)
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null)
   const [confirmDiscard, setConfirmDiscard] = useState(false)
   const [seeding, setSeeding] = useState(false)
   const [poppingSetId, setPoppingSetId] = useState<string | null>(null)
 
-  // Live elapsed session timer
-  const activeStartedAt = activeDraft?.started_at ?? null
-  useEffect(() => {
-    if (!activeStartedAt) return
-    const tick = () => {
-      const secs = Math.max(0, Math.floor((Date.now() - new Date(activeStartedAt).getTime()) / 1000))
-      setElapsedSeconds(secs)
+  // Memoize progression evaluations so typing in a set input never recomputes unrelated exercises
+  const progressionByExerciseId = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof evaluateProgression>>()
+    if (!activeDraft) return map
+    for (const ex of activeDraft.exercises) {
+      map.set(
+        ex.id,
+        evaluateProgression({
+          sessions,
+          exerciseName: ex.exercise_name,
+          targetRepMin: ex.target_rep_min,
+          targetRepMax: ex.target_rep_max,
+          targetRir: ex.target_rir,
+          isToFailure: ex.is_to_failure,
+          weightIncrementKg: ex.weight_increment_kg,
+          unit,
+        })
+      )
     }
-    const startId = window.setTimeout(tick, 0)
-    const id = window.setInterval(tick, 1000)
-    return () => {
-      window.clearTimeout(startId)
-      window.clearInterval(id)
-    }
-  }, [activeStartedAt])
+    return map
+  }, [activeDraft, sessions, unit])
 
   // Quick launcher summary stats
   const launcherStats = useMemo(() => {
@@ -623,19 +654,16 @@ export function WorkoutPage({
    * ===================================================================== */
   return (
     <div className="space-y-4">
-      {/* Live Session Header */}
+      {/* Live Session Header (solid surface on GPU layer — no expensive scroll-frame blur) */}
       <header
-        className="surface-card sticky top-[52px] z-20 p-3.5 shadow-lg backdrop-blur-md lg:top-4"
-        style={{ backgroundColor: 'color-mix(in srgb, var(--bg-surface) 95%, transparent)' }}
+        className="surface-card gpu-sticky sticky top-[52px] z-20 p-3.5 shadow-md lg:top-4"
+        style={{ backgroundColor: 'var(--bg-surface)' }}
       >
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="min-w-0">
             <h1 className="truncate text-lg font-bold tracking-tight">{activeDraft.routine_name}</h1>
             <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
-              <span className="tabular-nums inline-flex items-center gap-1 font-medium" style={{ color: 'var(--text-secondary)' }}>
-                <Clock className="h-3.5 w-3.5" aria-hidden="true" />
-                {formatDuration(elapsedSeconds)}
-              </span>
+              <SessionElapsedClock startedAt={activeDraft.started_at} />
               <span className="tabular-nums inline-flex items-center gap-1">
                 <Check className="h-3.5 w-3.5" style={{ color: 'var(--accent-emerald)' }} aria-hidden="true" />
                 {liveTotals.completedSets}/{liveTotals.totalSets} sets
@@ -657,7 +685,7 @@ export function WorkoutPage({
             <button
               type="button"
               onClick={() => setConfirmDiscard(true)}
-              className="btn-touch rounded-xl border px-3 text-xs font-semibold transition hover:opacity-80"
+              className="btn-touch rounded-xl border px-3 text-xs font-semibold transition-opacity hover:opacity-80"
               style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}
               aria-label="Discard active workout"
             >
@@ -667,7 +695,7 @@ export function WorkoutPage({
               type="button"
               disabled={finishing || liveTotals.completedSets === 0}
               onClick={onFinishWorkout}
-              className="btn-touch rounded-xl px-4 text-sm font-semibold text-white transition active:scale-[0.98] disabled:opacity-50"
+              className="btn-touch rounded-xl px-4 text-sm font-semibold text-white transition-transform active:scale-[0.98] disabled:opacity-50"
               style={{ backgroundColor: 'var(--accent-emerald)' }}
             >
               {finishing ? 'Saving...' : 'Finish'}
@@ -698,16 +726,18 @@ export function WorkoutPage({
           </div>
         ) : (
           activeDraft.exercises.map((ex, exIdx) => {
-            const rec = evaluateProgression({
-              sessions,
-              exerciseName: ex.exercise_name,
-              targetRepMin: ex.target_rep_min,
-              targetRepMax: ex.target_rep_max,
-              targetRir: ex.target_rir,
-              isToFailure: ex.is_to_failure,
-              weightIncrementKg: ex.weight_increment_kg,
-              unit,
-            })
+            const rec =
+              progressionByExerciseId.get(ex.id) ??
+              evaluateProgression({
+                sessions,
+                exerciseName: ex.exercise_name,
+                targetRepMin: ex.target_rep_min,
+                targetRepMax: ex.target_rep_max,
+                targetRir: ex.target_rir,
+                isToFailure: ex.is_to_failure,
+                weightIncrementKg: ex.weight_increment_kg,
+                unit,
+              })
 
             const workingNumberMap = new Map<string, number>()
             let workingCounter = 0
@@ -748,7 +778,7 @@ export function WorkoutPage({
             return (
               <article
                 key={ex.id}
-                draggable
+                draggable={dragArmedIndex === exIdx}
                 onDragStart={() => setDragIndex(exIdx)}
                 onDragOver={(e) => {
                   e.preventDefault()
@@ -760,12 +790,14 @@ export function WorkoutPage({
                   if (dragIndex !== null) moveExercise(dragIndex, exIdx)
                   setDragIndex(null)
                   setDragOverIndex(null)
+                  setDragArmedIndex(null)
                 }}
                 onDragEnd={() => {
                   setDragIndex(null)
                   setDragOverIndex(null)
+                  setDragArmedIndex(null)
                 }}
-                className="surface-card overflow-hidden transition"
+                className="surface-card cv-card pan-y-card overflow-hidden transition-colors"
                 style={{
                   borderColor: isDragTarget ? 'var(--accent-emerald)' : 'var(--border-subtle)',
                 }}
@@ -773,7 +805,11 @@ export function WorkoutPage({
                 {/* Exercise Card Header */}
                 <div className="flex items-start gap-2 px-3.5 pt-3.5 sm:px-4 sm:pt-4">
                   <div
-                    className="mt-1 hidden cursor-grab text-[var(--text-muted)] active:cursor-grabbing sm:block"
+                    onMouseDown={() => setDragArmedIndex(exIdx)}
+                    onMouseUp={() => setDragArmedIndex(null)}
+                    onPointerDown={() => setDragArmedIndex(exIdx)}
+                    onPointerUp={() => setDragArmedIndex(null)}
+                    className="drag-handle mt-1 hidden cursor-grab text-[var(--text-muted)] active:cursor-grabbing sm:block"
                     title="Drag to reorder"
                     aria-hidden="true"
                   >
@@ -892,7 +928,7 @@ export function WorkoutPage({
                 </div>
 
                 {/* Formatted Set Table */}
-                <div className="mt-3 overflow-x-auto px-2 pb-3 sm:px-4 sm:pb-4">
+                <div className="scroll-x-contain mt-3 overflow-x-auto px-2 pb-3 sm:px-4 sm:pb-4">
                   <table className="w-full min-w-[340px] border-separate border-spacing-y-1.5 text-left">
                     <thead>
                       <tr className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>

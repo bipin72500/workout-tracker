@@ -44,7 +44,7 @@ export function Layout({
   const { theme, toggleTheme } = useTheme()
 
   return (
-    <div className="min-h-screen" style={{ backgroundColor: 'var(--bg-canvas)', color: 'var(--text-primary)' }}>
+    <div className="min-h-dvh" style={{ backgroundColor: 'var(--bg-canvas)', color: 'var(--text-primary)' }}>
       {/* Desktop Sidebar */}
       <aside
         className="fixed inset-y-0 left-0 z-30 hidden w-60 flex-col border-r lg:flex"
@@ -70,7 +70,7 @@ export function Layout({
                 type="button"
                 onClick={() => onSelectTab(id)}
                 aria-current={active ? 'page' : undefined}
-                className="flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3.5 text-sm font-medium transition"
+                className="flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3.5 text-sm font-medium transition-colors"
                 style={
                   active
                     ? {
@@ -127,7 +127,7 @@ export function Layout({
           <button
             type="button"
             onClick={toggleTheme}
-            className="flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3.5 text-sm font-medium transition hover:opacity-85"
+            className="flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3.5 text-sm font-medium transition-opacity hover:opacity-85"
             style={{ backgroundColor: 'var(--bg-surface-muted)', color: 'var(--text-secondary)' }}
           >
             {theme === 'dark' ? <Sun className="h-4 w-4" aria-hidden="true" /> : <Moon className="h-4 w-4" aria-hidden="true" />}
@@ -138,9 +138,9 @@ export function Layout({
 
       {/* Mobile Top Header */}
       <header
-        className="sticky top-0 z-20 flex items-center justify-between border-b px-4 py-2.5 backdrop-blur-md lg:hidden"
+        className="gpu-sticky sticky top-0 z-20 flex items-center justify-between border-b px-4 py-2.5 backdrop-blur-sm lg:hidden"
         style={{
-          backgroundColor: 'color-mix(in srgb, var(--bg-canvas) 88%, transparent)',
+          backgroundColor: 'color-mix(in srgb, var(--bg-canvas) 92%, transparent)',
           borderColor: 'var(--border-subtle)',
         }}
       >
@@ -176,7 +176,7 @@ export function Layout({
         <button
           type="button"
           onClick={toggleTheme}
-          className="btn-touch flex items-center justify-center rounded-xl transition hover:opacity-85"
+          className="btn-touch flex items-center justify-center rounded-xl transition-opacity hover:opacity-85"
           style={{ color: 'var(--text-secondary)' }}
           aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
         >
@@ -193,9 +193,9 @@ export function Layout({
 
       {/* Mobile Sticky Bottom Navigation */}
       <nav
-        className="safe-bottom fixed inset-x-0 bottom-0 z-30 border-t backdrop-blur-lg lg:hidden"
+        className="gpu-sticky safe-bottom fixed inset-x-0 bottom-0 z-30 border-t backdrop-blur-sm lg:hidden"
         style={{
-          backgroundColor: 'color-mix(in srgb, var(--bg-surface) 92%, transparent)',
+          backgroundColor: 'color-mix(in srgb, var(--bg-surface) 94%, transparent)',
           borderColor: 'var(--border-subtle)',
         }}
         aria-label="Mobile bottom navigation"
