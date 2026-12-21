@@ -136,22 +136,22 @@ export function Layout({
         </div>
       </aside>
 
-      {/* Mobile Top Header */}
+      {/* Mobile Fixed Top Header (exact h-14 = 56px, solid opaque background) */}
       <header
-        className="gpu-sticky sticky top-0 z-20 flex items-center justify-between border-b px-4 py-2.5 backdrop-blur-sm lg:hidden"
+        className="fixed inset-x-0 top-0 z-30 flex h-14 items-center justify-between border-b px-4 lg:hidden"
         style={{
-          backgroundColor: 'color-mix(in srgb, var(--bg-canvas) 92%, transparent)',
+          backgroundColor: 'var(--bg-canvas)',
           borderColor: 'var(--border-subtle)',
         }}
       >
-        <div className="flex items-center gap-2.5">
-          <img src="/icon.svg" alt="" className="h-7 w-7 rounded-lg" />
+        <div className="flex min-w-0 items-center gap-2.5">
+          <img src="/icon.svg" alt="" className="h-7 w-7 shrink-0 rounded-lg" />
           <span className="text-base font-bold tracking-tight">IronLog</span>
           {pendingSyncCount > 0 && (
             <button
               type="button"
               onClick={onRetrySync}
-              className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold"
+              className="inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold"
               style={{
                 backgroundColor: 'var(--accent-amber-soft)',
                 borderColor: 'var(--accent-amber-border)',
@@ -164,7 +164,7 @@ export function Layout({
           )}
           {!isOnline && pendingSyncCount === 0 && (
             <span
-              className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium"
+              className="inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium"
               style={{ backgroundColor: 'var(--accent-amber-soft)', color: 'var(--accent-amber-text)' }}
             >
               <CloudOff className="h-3 w-3" aria-hidden="true" />
@@ -176,7 +176,7 @@ export function Layout({
         <button
           type="button"
           onClick={toggleTheme}
-          className="btn-touch flex items-center justify-center rounded-xl transition-opacity hover:opacity-85"
+          className="btn-touch flex shrink-0 items-center justify-center rounded-xl transition-opacity hover:opacity-85"
           style={{ color: 'var(--text-secondary)' }}
           aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
         >
@@ -184,23 +184,27 @@ export function Layout({
         </button>
       </header>
 
-      {/* Main Content */}
+      {/* Main Content (exact header + bottom nav clearance, zero overlap) */}
       <main className="lg:pl-60">
-        <div className="mx-auto w-full max-w-5xl px-3.5 pb-28 pt-4 sm:px-6 sm:pt-6 lg:pb-16">
+        <div
+          className="mx-auto w-full max-w-5xl px-3.5 pt-[72px] sm:px-6 lg:pb-16 lg:pt-8"
+          style={{ paddingBottom: 'calc(88px + env(safe-area-inset-bottom))' }}
+        >
           {children}
         </div>
       </main>
 
-      {/* Mobile Sticky Bottom Navigation */}
+      {/* Mobile Fixed Bottom Navigation (solid opaque, safe-area aware, exact 64px height) */}
       <nav
-        className="gpu-sticky safe-bottom fixed inset-x-0 bottom-0 z-30 border-t backdrop-blur-sm lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 border-t lg:hidden"
         style={{
-          backgroundColor: 'color-mix(in srgb, var(--bg-surface) 94%, transparent)',
+          backgroundColor: 'var(--bg-surface)',
           borderColor: 'var(--border-subtle)',
+          paddingBottom: 'env(safe-area-inset-bottom)',
         }}
         aria-label="Mobile bottom navigation"
       >
-        <div className="mx-auto grid max-w-lg grid-cols-5">
+        <div className="mx-auto grid h-16 max-w-lg grid-cols-5">
           {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
             const active = activeTab === id
             return (
@@ -209,7 +213,7 @@ export function Layout({
                 type="button"
                 onClick={() => onSelectTab(id)}
                 aria-current={active ? 'page' : undefined}
-                className="relative flex min-h-[56px] flex-col items-center justify-center gap-1 px-1 text-[11px] font-medium transition"
+                className="relative flex h-16 flex-col items-center justify-center gap-1 px-1 text-[11px] font-medium"
                 style={{
                   color: active ? 'var(--accent-emerald-text)' : 'var(--text-muted)',
                 }}
@@ -225,11 +229,8 @@ export function Layout({
                   <Icon className="h-5 w-5" aria-hidden="true" />
                   {id === 'workout' && hasActiveWorkout && (
                     <span
-                      className="absolute -right-1 -top-1 h-2 w-2 rounded-full ring-2"
-                      style={{
-                        backgroundColor: 'var(--accent-emerald)',
-                        borderColor: 'var(--bg-surface)',
-                      }}
+                      className="absolute -right-1 -top-1 h-2 w-2 rounded-full"
+                      style={{ backgroundColor: 'var(--accent-emerald)' }}
                     />
                   )}
                 </span>

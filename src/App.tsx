@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AuthScreen } from './components/AuthScreen'
 import type { DayIndicators } from './components/DateNavigator'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import { FinishSummaryModal } from './components/FinishSummaryModal'
 import { Layout } from './components/Layout'
 import { RestTimerBar } from './components/RestTimerBar'
@@ -497,7 +498,8 @@ function AuthenticatedApp() {
       ) : (
         <>
           {activeTab === 'today' && (
-            <TodayPage
+            <ErrorBoundary compact label="Today">
+              <TodayPage
               selectedDate={selectedDate}
               onSelectDate={setSelectedDate}
               indicatorsByDate={indicatorsByDate}
@@ -557,10 +559,12 @@ function AuthenticatedApp() {
                 setBodyMetrics((prev) => prev.filter((m) => m.id !== id))
               }}
             />
+            </ErrorBoundary>
           )}
 
           {activeTab === 'workout' && (
-            <WorkoutPage
+            <ErrorBoundary compact label="Workout">
+              <WorkoutPage
               selectedDate={selectedDate}
               onChangeDate={() => setActiveTab('today')}
               routines={routines}
@@ -600,10 +604,12 @@ function AuthenticatedApp() {
               }}
               finishing={finishing}
             />
+            </ErrorBoundary>
           )}
 
           {activeTab === 'routines' && (
-            <RoutinesPage
+            <ErrorBoundary compact label="Splits">
+              <RoutinesPage
               routines={routines}
               customExercises={customExercises}
               unit={unit}
@@ -631,10 +637,12 @@ function AuthenticatedApp() {
               onCreateCustomExercise={handleCreateCustomExercise}
               onDeleteCustomExercise={handleDeleteCustomExercise}
             />
+            </ErrorBoundary>
           )}
 
           {activeTab === 'track' && (
-            <TrackPage
+            <ErrorBoundary compact label="Track">
+              <TrackPage
               sessions={sessions}
               routines={routines}
               customExercises={customExercises}
@@ -705,10 +713,12 @@ function AuthenticatedApp() {
                 setBodyMetrics((prev) => prev.filter((m) => m.id !== id))
               }}
             />
+            </ErrorBoundary>
           )}
 
           {activeTab === 'settings' && (
-            <SettingsPage
+            <ErrorBoundary compact label="Settings">
+              <SettingsPage
               routines={routines}
               customExercises={customExercises}
               customFoods={customFoods}
@@ -748,6 +758,7 @@ function AuthenticatedApp() {
                 showToast('All personal data cleared — fresh start ready.', 'success', 3200)
               }}
             />
+            </ErrorBoundary>
           )}
         </>
       )}

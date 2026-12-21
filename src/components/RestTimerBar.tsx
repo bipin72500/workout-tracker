@@ -22,8 +22,9 @@ export function RestTimerBar({
 
   return (
     <div
-      className="gpu-sticky fixed inset-x-3 bottom-[72px] z-40 mx-auto max-w-lg overflow-hidden rounded-2xl border shadow-xl lg:bottom-6 lg:left-auto lg:right-6 lg:mx-0 lg:w-[360px]"
+      className="fixed inset-x-3 z-40 mx-auto max-w-lg overflow-hidden rounded-2xl border lg:bottom-6 lg:left-auto lg:right-6 lg:mx-0 lg:w-[360px]"
       style={{
+        bottom: 'calc(72px + env(safe-area-inset-bottom))',
         backgroundColor: 'var(--bg-surface-elevated)',
         borderColor: 'var(--accent-emerald-border)',
       }}

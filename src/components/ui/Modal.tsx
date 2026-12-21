@@ -1,6 +1,23 @@
 import { useEffect, useId, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 
+// Ref-counted body scroll lock so nested/rapid modal closes never leave scrolling frozen
+let activeModalCount = 0
+
+function lockBodyScroll() {
+  activeModalCount += 1
+  if (activeModalCount === 1) {
+    document.body.style.overflow = 'hidden'
+  }
+}
+
+function unlockBodyScroll() {
+  activeModalCount = Math.max(0, activeModalCount - 1)
+  if (activeModalCount === 0) {
+    document.body.style.overflow = ''
+  }
+}
+
 interface ModalProps {
   open: boolean
   onClose: () => void
@@ -22,14 +39,13 @@ export function Modal({
 
   useEffect(() => {
     if (!open) return
-    const prevOverflow = document.body.style.overflow
-    document.body.style.overflow = 'hidden'
+    lockBodyScroll()
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose()
     }
     window.addEventListener('keydown', handleKey)
     return () => {
-      document.body.style.overflow = prevOverflow
+      unlockBodyScroll()
       window.removeEventListener('keydown', handleKey)
     }
   }, [open, onClose])
@@ -38,7 +54,7 @@ export function Modal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/72 p-0 sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-0 sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
@@ -47,7 +63,7 @@ export function Modal({
       }}
     >
       <div
-        className={`animate-slide-up flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-2xl border sm:rounded-2xl ${maxWidthClass}`}
+        className={`flex max-h-[88dvh] w-full flex-col overflow-hidden rounded-t-2xl border sm:rounded-2xl ${maxWidthClass}`}
         style={{
           backgroundColor: 'var(--bg-surface)',
           borderColor: 'var(--border-subtle)',
@@ -78,7 +94,12 @@ export function Modal({
             <X className="h-5 w-5" aria-hidden="true" />
           </button>
         </div>
-        <div className="scroll-touch flex-1 overflow-y-auto px-5 py-4">{children}</div>
+        <div
+          className="flex-1 overflow-y-auto px-5 py-4 pb-8"
+          style={{ WebkitOverflowScrolling: 'touch', overscrollBehavior: 'contain' }}
+        >
+          {children}
+        </div>
       </div>
     </div>
   )

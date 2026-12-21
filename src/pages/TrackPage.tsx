@@ -22,6 +22,7 @@ import {
   TrendingUp,
   UtensilsCrossed,
 } from 'lucide-react'
+import { ErrorBoundary } from '../components/ErrorBoundary'
 import { ExerciseProgressionChart } from '../components/ExerciseProgressionChart'
 import { WeeklyAnalysisSection } from '../components/WeeklyAnalysisSection'
 import { Modal } from '../components/ui/Modal'
@@ -670,239 +671,178 @@ export const TrackPage = memo(function TrackPage({
       {view === 'graph' ? (
         <div className="space-y-5">
           {/* 1. Weekly Strength & Volume Analysis (reuses existing WeeklyAnalysisSection) */}
-          <WeeklyAnalysisSection
-            sessions={sessions}
-            recoveryLogs={combinedRecoveryLogs}
-            bodyweightLogs={combinedBodyweightLogs}
-            blockStartDate={blockStartDate}
-            trainingBlockName={trainingBlockName}
-            unit={unit}
-          />
+          <ErrorBoundary compact label="Weekly Analysis">
+            <WeeklyAnalysisSection
+              sessions={sessions}
+              recoveryLogs={combinedRecoveryLogs}
+              bodyweightLogs={combinedBodyweightLogs}
+              blockStartDate={blockStartDate}
+              trainingBlockName={trainingBlockName}
+              unit={unit}
+            />
+          </ErrorBoundary>
 
           {/* 2. Exercise Progression (e1RM + Moving Average) */}
-          <section className="surface-card cv-card pan-y-card p-4 sm:p-5">
-            <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <h2 className="flex items-center gap-2 text-base font-semibold">
-                  <TrendingUp className="h-4 w-4" style={{ color: 'var(--accent-emerald)' }} aria-hidden="true" />
-                  Exercise Progression
-                </h2>
-                <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                  Estimated strength with a smooth trendline.
-                </p>
+          <ErrorBoundary compact label="Exercise Chart">
+            <section className="surface-card min-w-0 p-4 sm:p-5">
+              <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <h2 className="flex items-center gap-2 text-base font-semibold">
+                    <TrendingUp className="h-4 w-4" style={{ color: 'var(--accent-emerald)' }} aria-hidden="true" />
+                    Exercise Progression
+                  </h2>
+                  <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                    Estimated strength with a smooth trendline.
+                  </p>
+                </div>
+                <select
+                  value={activeExercise}
+                  onChange={(e) => setSelectedExercise(e.target.value)}
+                  disabled={loggedExerciseNames.length === 0}
+                  aria-label="Select exercise"
+                  className="min-h-[42px] rounded-xl border px-3 text-xs font-medium"
+                  style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+                >
+                  {loggedExerciseNames.length === 0 ? (
+                    <option value="">No logged exercises</option>
+                  ) : (
+                    loggedExerciseNames.map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))
+                  )}
+                </select>
               </div>
-              <select
-                value={activeExercise}
-                onChange={(e) => setSelectedExercise(e.target.value)}
-                disabled={loggedExerciseNames.length === 0}
-                aria-label="Select exercise"
-                className="min-h-[42px] rounded-xl border px-3 text-xs font-medium"
-                style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
-              >
-                {loggedExerciseNames.length === 0 ? (
-                  <option value="">No logged exercises</option>
-                ) : (
-                  loggedExerciseNames.map((name) => (
-                    <option key={name} value={name}>
-                      {name}
-                    </option>
-                  ))
-                )}
-              </select>
-            </div>
-            <ExerciseProgressionChart
-              sessions={sessions}
-              exerciseName={activeExercise}
-              unit={unit}
-              hideTimeframe
-              externalTimeframe={exChartTimeframe}
-            />
-          </section>
+              <ExerciseProgressionChart
+                sessions={sessions}
+                exerciseName={activeExercise}
+                unit={unit}
+                hideTimeframe
+                externalTimeframe={exChartTimeframe}
+              />
+            </section>
+          </ErrorBoundary>
 
           {/* 3. Daily Calories & Protein Trend */}
-          <section className="surface-card cv-card pan-y-card p-4 sm:p-5">
-            <h2 className="flex items-center gap-2 text-base font-semibold">
-              <UtensilsCrossed className="h-4 w-4" style={{ color: chartTheme.amber }} aria-hidden="true" />
-              Calories &amp; Protein Trend
-            </h2>
-            <p className="mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
-              Daily calorie bars alongside protein intake (g).
-            </p>
-            <div className="mt-4 h-56 w-full" role="img" aria-label="Daily calories and protein chart">
-              {dietSeries.length === 0 ? (
-                <EmptyChartState text="Log meals on any date in Today to see your nutrition trend." />
-              ) : (
-                <ResponsiveContainer width="100%" height="100%">
-                  <ComposedChart data={dietSeries} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke={chartTheme.grid} vertical={false} />
-                    <XAxis dataKey="label" tick={chartTheme.tick} stroke={chartTheme.grid} />
-                    <YAxis yAxisId="cal" tick={chartTheme.tick} stroke={chartTheme.grid} />
-                    <YAxis yAxisId="prot" orientation="right" tick={chartTheme.tick} stroke={chartTheme.grid} />
-                    <Tooltip contentStyle={chartTheme.tooltip} />
-                    {macroTargets.calories ? (
-                      <ReferenceLine yAxisId="cal" y={macroTargets.calories} stroke={chartTheme.amber} strokeDasharray="4 4" />
-                    ) : null}
-                    <Bar yAxisId="cal" dataKey="calories" name="Calories (kcal)" fill={chartTheme.amber} fillOpacity={0.55} radius={[5, 5, 0, 0]} maxBarSize={28} isAnimationActive={false} />
-                    <Line yAxisId="prot" type="monotone" dataKey="protein" name="Protein (g)" stroke={chartTheme.emerald} strokeWidth={2.2} dot={{ r: 3 }} isAnimationActive={false} />
-                  </ComposedChart>
-                </ResponsiveContainer>
-              )}
-            </div>
-          </section>
+          <ErrorBoundary compact label="Food Chart">
+            <section className="surface-card min-w-0 p-4 sm:p-5">
+              <h2 className="flex items-center gap-2 text-base font-semibold">
+                <UtensilsCrossed className="h-4 w-4" style={{ color: chartTheme.amber }} aria-hidden="true" />
+                Calories &amp; Protein Trend
+              </h2>
+              <p className="mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
+                Daily calorie bars alongside protein intake (g).
+              </p>
+              <div className="mt-4 h-[220px] w-full min-w-0" role="img" aria-label="Daily calories and protein chart">
+                {dietSeries.length === 0 ? (
+                  <EmptyChartState text="Log meals on any date in Today to see your nutrition trend." />
+                ) : (
+                  <ResponsiveContainer width="100%" height={220}>
+                    <ComposedChart data={dietSeries} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke={chartTheme.grid} vertical={false} />
+                      <XAxis dataKey="label" tick={chartTheme.tick} stroke={chartTheme.grid} />
+                      <YAxis yAxisId="cal" tick={chartTheme.tick} stroke={chartTheme.grid} domain={[0, 'auto']} />
+                      <YAxis yAxisId="prot" orientation="right" tick={chartTheme.tick} stroke={chartTheme.grid} domain={[0, 'auto']} />
+                      <Tooltip contentStyle={chartTheme.tooltip} />
+                      {macroTargets.calories ? (
+                        <ReferenceLine yAxisId="cal" y={macroTargets.calories} stroke={chartTheme.amber} strokeDasharray="4 4" />
+                      ) : null}
+                      <Bar yAxisId="cal" dataKey="calories" name="Calories (kcal)" fill={chartTheme.amber} fillOpacity={0.55} radius={[5, 5, 0, 0]} maxBarSize={28} isAnimationActive={false} />
+                      <Line yAxisId="prot" type="monotone" dataKey="protein" name="Protein (g)" stroke={chartTheme.emerald} strokeWidth={2.2} dot={{ r: 3 }} isAnimationActive={false} />
+                    </ComposedChart>
+                  </ResponsiveContainer>
+                )}
+              </div>
+            </section>
+          </ErrorBoundary>
 
-          {/* 4. Sleep/Recovery vs Strength Overlay + 5. Body Weight & BMI */}
+          {/* 4. Rest vs Strength + 5. Body Weight & Trend */}
           <div className="grid gap-4 lg:grid-cols-2">
-            <section className="surface-card cv-card pan-y-card p-4 sm:p-5">
-              <h2 className="flex items-center gap-2 text-base font-semibold">
-                <Moon className="h-4 w-4" style={{ color: chartTheme.slate }} aria-hidden="true" />
-                Rest vs. Strength
-              </h2>
-              <p className="mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
-                How rested you are (%) alongside your estimated strength ({unit}).
-              </p>
-              <div className="mt-4 h-56 w-full" role="img" aria-label="Recovery vs strength overlay chart">
-                {sleepStrengthSeries.length === 0 ? (
-                  <EmptyChartState text="Log sleep check-ins or workouts to view the overlay." />
-                ) : (
-                  <ResponsiveContainer width="100%" height="100%">
-                    <ComposedChart data={sleepStrengthSeries} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke={chartTheme.grid} vertical={false} />
-                      <XAxis dataKey="label" tick={chartTheme.tick} stroke={chartTheme.grid} />
-                      <YAxis yAxisId="rec" domain={[0, 100]} tick={chartTheme.tick} stroke={chartTheme.grid} />
-                      <YAxis yAxisId="str" orientation="right" tick={chartTheme.tick} stroke={chartTheme.grid} />
-                      <Tooltip contentStyle={chartTheme.tooltip} />
-                      <Bar yAxisId="rec" dataKey="recovery" name="Rested (%)" fill={chartTheme.slate} fillOpacity={0.5} radius={[5, 5, 0, 0]} maxBarSize={24} isAnimationActive={false} />
-                      <Line yAxisId="str" type="monotone" dataKey="strength" name={`Est. Strength (${unit})`} stroke={chartTheme.emerald} strokeWidth={2.2} connectNulls dot={{ r: 3 }} isAnimationActive={false} />
-                    </ComposedChart>
-                  </ResponsiveContainer>
-                )}
-              </div>
-            </section>
+            <ErrorBoundary compact label="Sleep Chart">
+              <section className="surface-card min-w-0 p-4 sm:p-5">
+                <h2 className="flex items-center gap-2 text-base font-semibold">
+                  <Moon className="h-4 w-4" style={{ color: chartTheme.slate }} aria-hidden="true" />
+                  Rest vs. Strength
+                </h2>
+                <p className="mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
+                  How rested you are (%) alongside your estimated strength ({unit}).
+                </p>
+                <div className="mt-4 h-[220px] w-full min-w-0" role="img" aria-label="Rest vs strength overlay chart">
+                  {sleepStrengthSeries.length === 0 ? (
+                    <EmptyChartState text="Log sleep or workouts to view this chart." />
+                  ) : (
+                    <ResponsiveContainer width="100%" height={220}>
+                      <ComposedChart data={sleepStrengthSeries} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke={chartTheme.grid} vertical={false} />
+                        <XAxis dataKey="label" tick={chartTheme.tick} stroke={chartTheme.grid} />
+                        <YAxis yAxisId="rec" domain={[0, 100]} tick={chartTheme.tick} stroke={chartTheme.grid} />
+                        <YAxis yAxisId="str" orientation="right" domain={['auto', 'auto']} tick={chartTheme.tick} stroke={chartTheme.grid} />
+                        <Tooltip contentStyle={chartTheme.tooltip} />
+                        <Bar yAxisId="rec" dataKey="recovery" name="Rested (%)" fill={chartTheme.slate} fillOpacity={0.5} radius={[5, 5, 0, 0]} maxBarSize={24} isAnimationActive={false} />
+                        <Line yAxisId="str" type="monotone" dataKey="strength" name={`Est. Strength (${unit})`} stroke={chartTheme.emerald} strokeWidth={2.2} connectNulls dot={{ r: 3 }} isAnimationActive={false} />
+                      </ComposedChart>
+                    </ResponsiveContainer>
+                  )}
+                </div>
+              </section>
+            </ErrorBoundary>
 
-            <section className="surface-card cv-card pan-y-card p-4 sm:p-5">
-              <h2 className="flex items-center gap-2 text-base font-semibold">
-                <Scale className="h-4 w-4" style={{ color: chartTheme.emerald }} aria-hidden="true" />
-                Body Weight &amp; Trend
-              </h2>
-              <p className="mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
-                Daily weigh-ins ({unit}) with a calm 7-day smooth average line.
-              </p>
-              <div className="mt-4 h-56 w-full" role="img" aria-label="Body weight and 7-day smooth average chart">
-                {bodySeries.length === 0 ? (
-                  <EmptyChartState text="Log body weight in Today to track your trend." />
-                ) : (
-                  <ResponsiveContainer width="100%" height="100%">
-                    <ComposedChart data={bodySeries} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke={chartTheme.grid} vertical={false} />
-                      <XAxis dataKey="label" tick={chartTheme.tick} stroke={chartTheme.grid} />
-                      <YAxis yAxisId="wt" domain={['dataMin - 1', 'dataMax + 1']} tick={chartTheme.tick} stroke={chartTheme.grid} />
-                      <YAxis yAxisId="bmi" orientation="right" domain={['dataMin - 1', 'dataMax + 1']} tick={chartTheme.tick} stroke={chartTheme.grid} />
-                      <Tooltip contentStyle={chartTheme.tooltip} />
-                      <Line yAxisId="wt" type="monotone" dataKey="weight" name={`Daily Weight (${unit})`} stroke={chartTheme.slate} strokeWidth={1.6} dot={{ r: 2.5 }} isAnimationActive={false} />
-                      <Line yAxisId="wt" type="monotone" dataKey="smoothWeight" name={`7-Day Avg (${unit})`} stroke={chartTheme.emerald} strokeWidth={2.4} dot={false} isAnimationActive={false} />
-                      <Line yAxisId="bmi" type="monotone" dataKey="bmi" name="BMI" stroke={chartTheme.amber} strokeWidth={1.4} strokeDasharray="4 3" connectNulls dot={false} isAnimationActive={false} />
-                    </ComposedChart>
-                  </ResponsiveContainer>
-                )}
-              </div>
-            </section>
+            <ErrorBoundary compact label="Weight Chart">
+              <section className="surface-card min-w-0 p-4 sm:p-5">
+                <h2 className="flex items-center gap-2 text-base font-semibold">
+                  <Scale className="h-4 w-4" style={{ color: chartTheme.emerald }} aria-hidden="true" />
+                  Body Weight &amp; Trend
+                </h2>
+                <p className="mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
+                  Daily weigh-ins ({unit}) with a calm 7-day smooth average line.
+                </p>
+                <div className="mt-4 h-[220px] w-full min-w-0" role="img" aria-label="Body weight and 7-day smooth average chart">
+                  {bodySeries.length === 0 ? (
+                    <EmptyChartState text="Log body weight in Today to track your trend." />
+                  ) : (
+                    <ResponsiveContainer width="100%" height={220}>
+                      <ComposedChart data={bodySeries} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke={chartTheme.grid} vertical={false} />
+                        <XAxis dataKey="label" tick={chartTheme.tick} stroke={chartTheme.grid} />
+                        <YAxis yAxisId="wt" domain={['auto', 'auto']} tick={chartTheme.tick} stroke={chartTheme.grid} />
+                        <YAxis yAxisId="bmi" orientation="right" domain={['auto', 'auto']} tick={chartTheme.tick} stroke={chartTheme.grid} />
+                        <Tooltip contentStyle={chartTheme.tooltip} />
+                        <Line yAxisId="wt" type="monotone" dataKey="weight" name={`Daily Weight (${unit})`} stroke={chartTheme.slate} strokeWidth={1.6} dot={{ r: 2.5 }} isAnimationActive={false} />
+                        <Line yAxisId="wt" type="monotone" dataKey="smoothWeight" name={`7-Day Avg (${unit})`} stroke={chartTheme.emerald} strokeWidth={2.4} dot={false} isAnimationActive={false} />
+                        <Line yAxisId="bmi" type="monotone" dataKey="bmi" name="BMI" stroke={chartTheme.amber} strokeWidth={1.4} strokeDasharray="4 3" connectNulls dot={false} isAnimationActive={false} />
+                      </ComposedChart>
+                    </ResponsiveContainer>
+                  )}
+                </div>
+              </section>
+            </ErrorBoundary>
           </div>
         </div>
       ) : (
-        /* Normal View: Date-wise chronological table across all 4 pillars */
-        <section className="surface-card overflow-hidden" aria-label="Chronological fitness diary table">
-          {unifiedRows.length === 0 ? (
-            <div className="p-8 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
-              No entries in this timeframe yet. Log anything on the Today tab to build your diary.
-            </div>
-          ) : (
-            <div className="scroll-x-contain overflow-x-auto">
-              <table className="w-full min-w-[640px] border-collapse text-left text-xs">
-                <thead>
-                  <tr
-                    className="border-b text-[11px] font-medium uppercase tracking-wider"
-                    style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}
-                  >
-                    <th className="px-4 py-3">Date</th>
-                    <th className="px-3 py-3">Workout</th>
-                    <th className="px-3 py-3">Diet (kcal / P)</th>
-                    <th className="px-3 py-3">Sleep / Rest</th>
-                    <th className="px-3 py-3">Weight / BMI</th>
-                    <th className="px-4 py-3 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
+        /* Normal View: Stacked vertical cards on mobile (zero horizontal scroll/overlap), crisp table on desktop */
+        <ErrorBoundary compact label="History">
+          <section className="space-y-3" aria-label="Chronological fitness history">
+            {unifiedRows.length === 0 ? (
+              <div className="surface-card p-8 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
+                No entries in this period yet. Log anything on the Today tab to build your history.
+              </div>
+            ) : (
+              <>
+                {/* Mobile stacked date cards */}
+                <div className="space-y-3 md:hidden">
                   {unifiedRows.map((row) => (
-                    <tr key={row.date} className="cv-row transition-colors hover:bg-[var(--bg-surface-elevated)]">
-                      <td className="tabular-nums px-4 py-3 font-medium whitespace-nowrap">
-                        {row.dateLabel}
-                      </td>
-                      <td className="px-3 py-3">
-                        {row.sessions.length > 0 ? (
-                          <div>
-                            <span className="font-medium">{row.workoutSummary}</span>
-                            <span className="tabular-nums block text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                              {formatVolume(
-                                row.sessions.reduce((a, s) => a + s.total_volume_kg, 0),
-                                unit
-                              )}
-                            </span>
-                          </div>
-                        ) : (
-                          <span style={{ color: 'var(--text-muted)' }}>—</span>
-                        )}
-                      </td>
-                      <td className="tabular-nums px-3 py-3">
-                        {row.diet ? (
-                          <div>
-                            <span className="font-medium">{Math.round(row.diet.calories)} kcal</span>
-                            <span className="block text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                              P {row.diet.protein.toFixed(0)} · C {row.diet.carbs.toFixed(0)} · F {row.diet.fats.toFixed(0)}
-                            </span>
-                          </div>
-                        ) : (
-                          <span style={{ color: 'var(--text-muted)' }}>—</span>
-                        )}
-                      </td>
-                      <td className="tabular-nums px-3 py-3">
-                        {row.sleep ? (
-                          <div>
-                            <span className="font-medium">
-                              {row.sleep.sleep_hours !== null ? `${row.sleep.sleep_hours}h` : '—'}
-                            </span>
-                            {row.sleep.recovery_index !== null && (
-                              <span
-                                className="ml-1.5 rounded-full px-1.5 py-0.5 text-[10px]"
-                                style={{ backgroundColor: 'var(--accent-calm-soft)', color: 'var(--accent-calm-text)' }}
-                              >
-                                {row.sleep.recovery_index}%
-                              </span>
-                            )}
-                          </div>
-                        ) : (
-                          <span style={{ color: 'var(--text-muted)' }}>—</span>
-                        )}
-                      </td>
-                      <td className="tabular-nums px-3 py-3">
-                        {row.body ? (
-                          <div>
-                            <span className="font-medium">{formatWeight(row.body.weight_kg, unit, true)}</span>
-                            {row.body.bmi !== null && (
-                              <span className="block text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                                BMI {row.body.bmi}
-                              </span>
-                            )}
-                          </div>
-                        ) : (
-                          <span style={{ color: 'var(--text-muted)' }}>—</span>
-                        )}
-                      </td>
-                      <td className="px-4 py-3 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center gap-1.5">
+                    <article
+                      key={row.date}
+                      className="surface-card space-y-3 p-4"
+                    >
+                      <div className="flex items-center justify-between gap-2 border-b pb-2.5" style={{ borderColor: 'var(--border-subtle)' }}>
+                        <span className="tabular-nums text-sm font-semibold">{row.dateLabel}</span>
+                        <div className="flex items-center gap-1.5">
                           <button
                             type="button"
                             onClick={() => setInspectDate(row.date)}
-                            className="min-h-[34px] rounded-lg border px-2.5 text-[11px] font-medium"
+                            className="min-h-[38px] rounded-xl border px-3 text-xs font-medium"
                             style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
                           >
                             Manage
@@ -910,21 +850,180 @@ export const TrackPage = memo(function TrackPage({
                           <button
                             type="button"
                             onClick={() => onJumpToDate(row.date)}
-                            className="min-h-[34px] rounded-lg border px-2.5 text-[11px] font-medium"
+                            className="min-h-[38px] rounded-xl border px-3 text-xs font-medium"
                             style={{ borderColor: 'var(--accent-emerald-border)', color: 'var(--accent-emerald-text)' }}
                           >
                             Edit
                           </button>
                         </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+                      </div>
 
-          <div className="border-t px-4 py-2.5 text-right" style={{ borderColor: 'var(--border-subtle)' }}>
+                      <div className="grid grid-cols-2 gap-3 text-xs">
+                        <div>
+                          <span className="block text-[10px] uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+                            Workout
+                          </span>
+                          <span className="tabular-nums mt-0.5 block font-medium">
+                            {row.sessions.length > 0 ? row.workoutSummary : '—'}
+                          </span>
+                          {row.sessions.length > 0 && (
+                            <span className="tabular-nums block text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                              {formatVolume(
+                                row.sessions.reduce((a, s) => a + s.total_volume_kg, 0),
+                                unit
+                              )}
+                            </span>
+                          )}
+                        </div>
+                        <div>
+                          <span className="block text-[10px] uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+                            Food
+                          </span>
+                          <span className="tabular-nums mt-0.5 block font-medium">
+                            {row.diet ? `${Math.round(row.diet.calories)} kcal` : '—'}
+                          </span>
+                          {row.diet && (
+                            <span className="tabular-nums block text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                              {row.diet.protein.toFixed(0)}g protein
+                            </span>
+                          )}
+                        </div>
+                        <div>
+                          <span className="block text-[10px] uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+                            Sleep
+                          </span>
+                          <span className="tabular-nums mt-0.5 block font-medium">
+                            {row.sleep?.sleep_hours != null ? `${row.sleep.sleep_hours} hrs` : '—'}
+                            {row.sleep?.recovery_index != null ? ` · ${row.sleep.recovery_index}%` : ''}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="block text-[10px] uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+                            Weight
+                          </span>
+                          <span className="tabular-nums mt-0.5 block font-medium">
+                            {row.body ? formatWeight(row.body.weight_kg, unit, true) : '—'}
+                            {row.body?.bmi != null ? ` · BMI ${row.body.bmi}` : ''}
+                          </span>
+                        </div>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+
+                {/* Desktop table */}
+                <div className="surface-card hidden overflow-hidden md:block">
+                  <div className="overflow-x-auto">
+                    <table className="w-full border-collapse text-left text-xs">
+                      <thead>
+                        <tr
+                          className="border-b text-[11px] font-medium uppercase tracking-wider"
+                          style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}
+                        >
+                          <th className="px-4 py-3">Date</th>
+                          <th className="px-3 py-3">Workout</th>
+                          <th className="px-3 py-3">Food (kcal / P)</th>
+                          <th className="px-3 py-3">Sleep / Rest</th>
+                          <th className="px-3 py-3">Weight / BMI</th>
+                          <th className="px-4 py-3 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
+                        {unifiedRows.map((row) => (
+                          <tr key={row.date} className="transition-colors hover:bg-[var(--bg-surface-elevated)]">
+                            <td className="tabular-nums px-4 py-3 font-medium whitespace-nowrap">
+                              {row.dateLabel}
+                            </td>
+                            <td className="px-3 py-3">
+                              {row.sessions.length > 0 ? (
+                                <div>
+                                  <span className="font-medium">{row.workoutSummary}</span>
+                                  <span className="tabular-nums block text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                                    {formatVolume(
+                                      row.sessions.reduce((a, s) => a + s.total_volume_kg, 0),
+                                      unit
+                                    )}
+                                  </span>
+                                </div>
+                              ) : (
+                                <span style={{ color: 'var(--text-muted)' }}>—</span>
+                              )}
+                            </td>
+                            <td className="tabular-nums px-3 py-3">
+                              {row.diet ? (
+                                <div>
+                                  <span className="font-medium">{Math.round(row.diet.calories)} kcal</span>
+                                  <span className="block text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                                    P {row.diet.protein.toFixed(0)} · C {row.diet.carbs.toFixed(0)} · F {row.diet.fats.toFixed(0)}
+                                  </span>
+                                </div>
+                              ) : (
+                                <span style={{ color: 'var(--text-muted)' }}>—</span>
+                              )}
+                            </td>
+                            <td className="tabular-nums px-3 py-3">
+                              {row.sleep ? (
+                                <div>
+                                  <span className="font-medium">
+                                    {row.sleep.sleep_hours !== null ? `${row.sleep.sleep_hours}h` : '—'}
+                                  </span>
+                                  {row.sleep.recovery_index !== null && (
+                                    <span
+                                      className="ml-1.5 rounded-full px-1.5 py-0.5 text-[10px]"
+                                      style={{ backgroundColor: 'var(--accent-calm-soft)', color: 'var(--accent-calm-text)' }}
+                                    >
+                                      {row.sleep.recovery_index}%
+                                    </span>
+                                  )}
+                                </div>
+                              ) : (
+                                <span style={{ color: 'var(--text-muted)' }}>—</span>
+                              )}
+                            </td>
+                            <td className="tabular-nums px-3 py-3">
+                              {row.body ? (
+                                <div>
+                                  <span className="font-medium">{formatWeight(row.body.weight_kg, unit, true)}</span>
+                                  {row.body.bmi !== null && (
+                                    <span className="block text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                                      BMI {row.body.bmi}
+                                    </span>
+                                  )}
+                                </div>
+                              ) : (
+                                <span style={{ color: 'var(--text-muted)' }}>—</span>
+                              )}
+                            </td>
+                            <td className="px-4 py-3 text-right whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setInspectDate(row.date)}
+                                  className="min-h-[34px] rounded-lg border px-2.5 text-[11px] font-medium"
+                                  style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
+                                >
+                                  Manage
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => onJumpToDate(row.date)}
+                                  className="min-h-[34px] rounded-lg border px-2.5 text-[11px] font-medium"
+                                  style={{ borderColor: 'var(--accent-emerald-border)', color: 'var(--accent-emerald-text)' }}
+                                >
+                                  Edit
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </>
+            )}
+
+          <div className="surface-card px-4 py-3 text-right">
             <button
               type="button"
               onClick={() => {
@@ -937,7 +1036,8 @@ export const TrackPage = memo(function TrackPage({
               Download detailed set-by-set workout CSV →
             </button>
           </div>
-        </section>
+          </section>
+        </ErrorBoundary>
       )}
 
       {/* Manage Day Modal (inline delete individual entries) */}

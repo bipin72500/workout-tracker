@@ -7,7 +7,6 @@ import {
   ChevronDown,
   ChevronUp,
   Clock,
-  GripVertical,
   LineChart as LineChartIcon,
   Minus,
   Play,
@@ -18,7 +17,6 @@ import {
 } from 'lucide-react'
 import { ExercisePickerModal } from '../components/ExercisePickerModal'
 import { ExerciseProgressionChart } from '../components/ExerciseProgressionChart'
-import { RecoveryCheckIn } from '../components/RecoveryCheckIn'
 import { WeekComparisonView } from '../components/WeekComparisonView'
 import { Modal } from '../components/ui/Modal'
 import { useToast } from '../contexts/ToastContext'
@@ -39,7 +37,6 @@ import {
   fromKg,
   stepDisplayWeight,
   toKg,
-  toLocalDateKey,
 } from '../lib/units'
 import { computeTrainingWeek } from '../lib/weeklyAnalytics'
 import type {
@@ -145,11 +142,8 @@ export function WorkoutPage({
   routines,
   sessions,
   customExercises,
-  recoveryLogs,
-  bodyweightLogs,
   splitStartDate,
   trainingBlockName,
-  heightCm,
   unit,
   defaultRestSeconds,
   activeDraft,
@@ -160,7 +154,6 @@ export function WorkoutPage({
   onSetCompleted,
   onCreateCustomExercise,
   onDeleteCustomExercise,
-  onSaveRecoveryLog,
   onStartNewBlock,
   onGoToRoutines,
   onSeedSampleData,
@@ -171,27 +164,15 @@ export function WorkoutPage({
   const [quickStartPickerOpen, setQuickStartPickerOpen] = useState(false)
   const [swapExerciseId, setSwapExerciseId] = useState<string | null>(null)
   const [expandedChartIds, setExpandedChartIds] = useState<Record<string, boolean>>({})
-  const [dragArmedIndex, setDragArmedIndex] = useState<number | null>(null)
-  const [dragIndex, setDragIndex] = useState<number | null>(null)
-  const [dragOverIndex, setDragOverIndex] = useState<number | null>(null)
   const [confirmDiscard, setConfirmDiscard] = useState(false)
   const [seeding, setSeeding] = useState(false)
   const [poppingSetId, setPoppingSetId] = useState<string | null>(null)
   const [newBlockOpen, setNewBlockOpen] = useState(false)
   const [blockNameDraft, setBlockNameDraft] = useState(trainingBlockName)
 
-  const todayKey = useMemo(() => toLocalDateKey(new Date()), [])
   const currentWeek = useMemo(
-    () => computeTrainingWeek(new Date().toISOString(), splitStartDate),
-    [splitStartDate]
-  )
-  const todayRecoveryLog = useMemo(
-    () => recoveryLogs.find((r) => r.logged_date === todayKey) ?? null,
-    [recoveryLogs, todayKey]
-  )
-  const todayBodyweight = useMemo(
-    () => bodyweightLogs.find((b) => b.logged_date === todayKey) ?? null,
-    [bodyweightLogs, todayKey]
+    () => computeTrainingWeek(selectedDate, splitStartDate),
+    [selectedDate, splitStartDate]
   )
 
   // Memoize progression evaluations across active exercises (strictly read-only reference)
@@ -497,16 +478,6 @@ export function WorkoutPage({
           </div>
         </header>
 
-        {/* Optional Pre-Session Biodata Recovery Check-in */}
-        <RecoveryCheckIn
-          todayDate={todayKey}
-          existingLog={todayRecoveryLog}
-          todayBodyweight={todayBodyweight}
-          heightCm={heightCm}
-          unit={unit}
-          onSave={onSaveRecoveryLog}
-        />
-
         {/* Quiet minimal metrics */}
         <section className="grid grid-cols-3 gap-3" aria-label="Training summary">
           <div className="surface-card px-4 py-3.5">
@@ -717,8 +688,8 @@ export function WorkoutPage({
               <button
                 type="button"
                 onClick={async () => {
-                  const nextName = blockNameDraft.trim() || `Block ${currentWeek > 1 ? 2 : 1}`
-                  await onStartNewBlock(nextName, todayKey)
+                  const nextName = blockNameDraft.trim() || `Plan ${currentWeek > 1 ? 2 : 1}`
+                  await onStartNewBlock(nextName, selectedDate)
                   setNewBlockOpen(false)
                 }}
                 className="min-h-[44px] flex-1 rounded-xl text-sm font-semibold text-white"
@@ -740,9 +711,9 @@ export function WorkoutPage({
 
   return (
     <div className="space-y-4">
-      {/* Live Session Header (solid surface on GPU layer — zero scroll blur) */}
+      {/* Active Session Header (clean static card — zero sticky overlap on mobile) */}
       <header
-        className="surface-card gpu-sticky sticky top-[52px] z-20 px-4 py-3 lg:top-4"
+        className="surface-card px-4 py-3.5"
         style={{ backgroundColor: 'var(--bg-surface)' }}
       >
         <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -761,7 +732,7 @@ export function WorkoutPage({
                 W{activeWeekNum}
               </span>
             </div>
-            <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
+            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
               <SessionElapsedClock startedAt={activeDraft.started_at} />
               <span className="tabular-nums">
                 {liveTotals.completedSets}/{liveTotals.totalSets} sets
@@ -769,13 +740,13 @@ export function WorkoutPage({
               <span className="tabular-nums">{formatVolume(liveTotals.volumeKg, unit)}</span>
               {liveTotals.prCount > 0 && (
                 <span className="tabular-nums font-medium" style={{ color: 'var(--accent-emerald-text)' }}>
-                  {liveTotals.prCount} PR{liveTotals.prCount > 1 ? 's' : ''}
+                  {liveTotals.prCount} Best{liveTotals.prCount > 1 ? 's' : ''}
                 </span>
               )}
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             <button
               type="button"
               onClick={() => setConfirmDiscard(true)}
@@ -797,16 +768,6 @@ export function WorkoutPage({
           </div>
         </div>
       </header>
-
-      {/* Collapsible Pre-Session Recovery Check-in */}
-      <RecoveryCheckIn
-        todayDate={todayKey}
-        existingLog={todayRecoveryLog}
-        todayBodyweight={todayBodyweight}
-        heightCm={heightCm}
-        unit={unit}
-        onSave={onSaveRecoveryLog}
-      />
 
       {/* Focused Exercise Cards (inputs blank/manual; reference strictly read-only) */}
       <div className="space-y-4">
@@ -861,49 +822,16 @@ export function WorkoutPage({
               ? computeSessionDelta(latestActiveSet.weight_kg, latestActiveSet.reps, rec.lastTopSet, unit)
               : null
 
-            const isDragTarget = dragOverIndex === exIdx && dragIndex !== exIdx
-
             return (
               <article
                 key={ex.id}
-                draggable={dragArmedIndex === exIdx}
-                onDragStart={() => setDragIndex(exIdx)}
-                onDragOver={(e) => {
-                  e.preventDefault()
-                  if (dragOverIndex !== exIdx) setDragOverIndex(exIdx)
-                }}
-                onDragLeave={() => setDragOverIndex(null)}
-                onDrop={(e) => {
-                  e.preventDefault()
-                  if (dragIndex !== null) moveExercise(dragIndex, exIdx)
-                  setDragIndex(null)
-                  setDragOverIndex(null)
-                  setDragArmedIndex(null)
-                }}
-                onDragEnd={() => {
-                  setDragIndex(null)
-                  setDragOverIndex(null)
-                  setDragArmedIndex(null)
-                }}
-                className="surface-card cv-card pan-y-card overflow-hidden transition-colors"
+                className="surface-card min-w-0 overflow-hidden"
                 style={{
-                  borderColor: isDragTarget ? 'var(--accent-emerald)' : 'var(--border-subtle)',
+                  borderColor: 'var(--border-subtle)',
                 }}
               >
                 {/* 1. Exercise Name + read-only Last memory line */}
                 <div className="flex items-start gap-2 px-4 pt-4">
-                  <div
-                    onMouseDown={() => setDragArmedIndex(exIdx)}
-                    onMouseUp={() => setDragArmedIndex(null)}
-                    onPointerDown={() => setDragArmedIndex(exIdx)}
-                    onPointerUp={() => setDragArmedIndex(null)}
-                    className="drag-handle mt-1 hidden cursor-grab text-[var(--text-muted)] active:cursor-grabbing sm:block"
-                    title="Drag to reorder"
-                    aria-hidden="true"
-                  >
-                    <GripVertical className="h-4.5 w-4.5" />
-                  </div>
-
                   <div className="min-w-0 flex-1">
                     <h2 className="text-base font-semibold tracking-tight sm:text-lg">
                       {ex.exercise_name}

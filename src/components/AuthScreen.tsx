@@ -81,7 +81,7 @@ export function AuthScreen() {
           </div>
           <h1 className="text-2xl font-bold tracking-tight">IronLog</h1>
           <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>
-            Cloud-synced hypertrophy &amp; double-progression tracker
+            Your simple daily record for workouts, food, sleep, and weight
           </p>
         </header>
 

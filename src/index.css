@@ -144,7 +144,7 @@
   min-height: 44px;
 }
 
-/* Mobile 60fps scroll & compositor utilities */
+/* Clean native mobile scrolling (no content-visibility thrash or sticky GPU overlaps) */
 .scroll-touch {
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-y: contain;
@@ -153,36 +153,24 @@
 .scroll-x-contain {
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-x: contain;
-  touch-action: pan-x pan-y;
 }
 
 .gpu-sticky {
-  transform: translateZ(0);
-  will-change: transform;
   backface-visibility: hidden;
 }
 
 .pan-y-card {
-  touch-action: pan-y;
+  min-width: 0;
 }
 
 .drag-handle {
   touch-action: none;
 }
 
-.cv-card {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 200px;
-}
-
-.cv-history-card {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 128px;
-}
-
+.cv-card,
+.cv-history-card,
 .cv-row {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 56px;
+  min-width: 0;
 }
 
 /* Subtle GPU-composited micro-animations (transform & opacity only) */
