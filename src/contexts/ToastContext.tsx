@@ -3,14 +3,25 @@ import { AlertTriangle, CheckCircle2, Info, Trophy, X } from 'lucide-react'
 
 export type ToastKind = 'success' | 'pr' | 'warning' | 'error' | 'info'
 
+export interface ToastAction {
+  label: string
+  onClick: () => void
+}
+
 interface ToastItem {
   id: string
   kind: ToastKind
   message: string
+  action?: ToastAction
 }
 
 interface ToastContextValue {
-  showToast: (message: string, kind?: ToastKind, durationMs?: number) => void
+  showToast: (
+    message: string,
+    kind?: ToastKind,
+    durationMs?: number,
+    action?: ToastAction
+  ) => void
   announce: (message: string) => void
 }
 
@@ -30,9 +41,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const showToast = useCallback(
-    (message: string, kind: ToastKind = 'info', durationMs = 3600) => {
+    (
+      message: string,
+      kind: ToastKind = 'info',
+      durationMs = 3400,
+      action?: ToastAction
+    ) => {
       const id = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
-      setToasts((prev) => [...prev.slice(-3), { id, kind, message }])
+      setToasts((prev) => [...prev.slice(-2), { id, kind, message, action }])
       announce(message)
       window.setTimeout(() => removeToast(id), durationMs)
     },
@@ -42,14 +58,15 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={{ showToast, announce }}>
       {children}
-      {/* Screen-reader live region for rest timer & PR notifications */}
+      {/* Screen-reader live region for subtle confirmations */}
       <div className="sr-only" aria-live="polite" aria-atomic="true">
         {liveMessage}
       </div>
 
-      {/* Visual toast stack */}
+      {/* Visual toast stack positioned cleanly above safe-area bottom nav on mobile */}
       <div
-        className="pointer-events-none fixed inset-x-0 top-4 z-[80] flex flex-col items-center gap-2 px-4"
+        className="pointer-events-none fixed inset-x-0 z-[80] flex flex-col items-center gap-2 px-4 lg:bottom-6 lg:top-auto"
+        style={{ bottom: 'calc(80px + env(safe-area-inset-bottom))' }}
         aria-live="polite"
       >
         {toasts.map((toast) => {
@@ -60,7 +77,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             <div
               key={toast.id}
               role={isError ? 'alert' : 'status'}
-              className="pointer-events-auto animate-slide-up flex max-w-md items-center gap-3 rounded-xl border px-4 py-3 text-sm font-medium shadow-lg"
+              className="pointer-events-auto animate-slide-up flex w-full max-w-sm items-center gap-2.5 rounded-2xl border px-4 py-2.5 text-sm font-medium"
               style={{
                 backgroundColor: 'var(--bg-surface-elevated)',
                 borderColor: isEmerald
@@ -68,7 +85,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                   : isAmber
                     ? 'var(--accent-amber-border)'
                     : isError
-                      ? 'var(--accent-danger)'
+                      ? 'var(--border-strong)'
                       : 'var(--border-strong)',
                 color: 'var(--text-primary)',
               }}
@@ -83,16 +100,33 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 <AlertTriangle className="h-4 w-4 shrink-0" style={{ color: 'var(--accent-amber)' }} aria-hidden="true" />
               )}
               {toast.kind === 'error' && (
-                <AlertTriangle className="h-4 w-4 shrink-0" style={{ color: 'var(--accent-danger)' }} aria-hidden="true" />
+                <AlertTriangle className="h-4 w-4 shrink-0" style={{ color: 'var(--accent-calm)' }} aria-hidden="true" />
               )}
               {toast.kind === 'info' && (
                 <Info className="h-4 w-4 shrink-0" style={{ color: 'var(--text-secondary)' }} aria-hidden="true" />
               )}
               <span className="flex-1 leading-snug">{toast.message}</span>
+              {toast.action && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    toast.action?.onClick()
+                    removeToast(toast.id)
+                  }}
+                  className="min-h-[34px] shrink-0 rounded-lg border px-2.5 text-xs font-semibold transition active:scale-[0.98]"
+                  style={{
+                    backgroundColor: 'var(--accent-emerald-soft)',
+                    borderColor: 'var(--accent-emerald-border)',
+                    color: 'var(--accent-emerald-text)',
+                  }}
+                >
+                  {toast.action.label}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => removeToast(toast.id)}
-                className="rounded-lg p-1 opacity-70 transition hover:opacity-100"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg opacity-70 transition hover:opacity-100 active:scale-[0.98]"
                 aria-label="Dismiss notification"
               >
                 <X className="h-4 w-4" aria-hidden="true" />

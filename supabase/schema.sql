@@ -61,7 +61,8 @@ create table if not exists public.workout_sets (
   set_number integer not null check (set_number >= 1),
   weight numeric(8,2) not null default 0 check (weight >= 0),
   reps integer not null default 0 check (reps >= 0),
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  constraint workout_sets_session_exercise_set_key unique (session_id, exercise_name, set_number)
 );
 
 -- =====================================================================

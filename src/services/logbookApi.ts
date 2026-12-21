@@ -154,7 +154,7 @@ export async function saveWorkoutSession(
     }))
     const { data: insertedSets, error: stErr } = await client
       .from('workout_sets')
-      .insert(rows)
+      .upsert(rows, { onConflict: 'session_id,exercise_name,set_number' })
       .select('*')
     if (stErr) throw stErr
     savedSets = ((insertedSets ?? []) as WorkoutSet[]).map((r) => ({
@@ -173,12 +173,16 @@ export async function saveWorkoutSession(
 export async function updateWorkoutSet(
   userId: string,
   setId: string,
-  patch: { weight: number; reps: number }
+  patch: { weight?: number; reps?: number }
 ): Promise<WorkoutSet> {
   const client = requireClient()
+  const payload: { weight?: number; reps?: number } = {}
+  if (patch.weight !== undefined) payload.weight = patch.weight
+  if (patch.reps !== undefined) payload.reps = patch.reps
+
   const { data, error } = await client
     .from('workout_sets')
-    .update({ weight: patch.weight, reps: patch.reps })
+    .update(payload)
     .eq('id', setId)
     .eq('user_id', userId)
     .select('*')
@@ -204,14 +208,43 @@ export async function addWorkoutSetToSession(
   const client = requireClient()
   const { data, error } = await client
     .from('workout_sets')
-    .insert({
-      user_id: userId,
-      session_id: input.session_id,
-      exercise_name: input.exercise_name.trim(),
-      set_number: input.set_number,
-      weight: input.weight,
-      reps: input.reps,
-    })
+    .upsert(
+      {
+        user_id: userId,
+        session_id: input.session_id,
+        exercise_name: input.exercise_name.trim(),
+        set_number: input.set_number,
+        weight: input.weight,
+        reps: input.reps,
+      },
+      { onConflict: 'session_id,exercise_name,set_number' }
+    )
+    .select('*')
+    .single()
+  if (error) throw error
+  return {
+    ...(data as WorkoutSet),
+    weight: Number(data.weight),
+    reps: Number(data.reps),
+  }
+}
+
+export async function restoreWorkoutSet(userId: string, set: WorkoutSet): Promise<WorkoutSet> {
+  const client = requireClient()
+  const { data, error } = await client
+    .from('workout_sets')
+    .upsert(
+      {
+        id: set.id,
+        user_id: userId,
+        session_id: set.session_id,
+        exercise_name: set.exercise_name.trim(),
+        set_number: set.set_number,
+        weight: set.weight,
+        reps: set.reps,
+      },
+      { onConflict: 'id' }
+    )
     .select('*')
     .single()
   if (error) throw error
@@ -240,4 +273,55 @@ export async function deleteWorkoutSession(userId: string, sessionId: string): P
     .eq('id', sessionId)
     .eq('user_id', userId)
   if (error) throw error
+}
+
+export async function restoreWorkoutSession(
+  userId: string,
+  session: WorkoutSession
+): Promise<WorkoutSession> {
+  const client = requireClient()
+  const { data: sessRow, error: sErr } = await client
+    .from('workout_sessions')
+    .upsert(
+      {
+        id: session.id,
+        user_id: userId,
+        log_date: session.log_date,
+        day_name: session.day_name.trim(),
+        week_number: session.week_number,
+      },
+      { onConflict: 'id' }
+    )
+    .select('*')
+    .single()
+  if (sErr) throw sErr
+
+  let restoredSets: WorkoutSet[] = []
+  const origSets = session.sets ?? []
+  if (origSets.length > 0) {
+    const rows = origSets.map((st) => ({
+      id: st.id,
+      session_id: session.id,
+      user_id: userId,
+      exercise_name: st.exercise_name.trim(),
+      set_number: st.set_number,
+      weight: st.weight,
+      reps: st.reps,
+    }))
+    const { data: setsData, error: stErr } = await client
+      .from('workout_sets')
+      .upsert(rows, { onConflict: 'id' })
+      .select('*')
+    if (stErr) throw stErr
+    restoredSets = ((setsData ?? []) as WorkoutSet[]).map((r) => ({
+      ...r,
+      weight: Number(r.weight),
+      reps: Number(r.reps),
+    }))
+  }
+
+  return {
+    ...(sessRow as WorkoutSession),
+    sets: restoredSets.sort((a, b) => a.set_number - b.set_number),
+  }
 }

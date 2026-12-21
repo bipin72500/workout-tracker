@@ -1,9 +1,15 @@
-import { memo, useMemo, useState } from 'react'
+import { memo, useMemo, useRef, useState } from 'react'
 import { Check, Plus, Trash2, X } from 'lucide-react'
 import { ExerciseSelectModal } from '../components/ExerciseSelectModal'
 import { useToast } from '../contexts/ToastContext'
 import { formatDateDisplay, getLocalDateKey } from '../lib/dateUtils'
 import { computeWeekNumber, getLastBestSet, isSetPersonalBest } from '../lib/math'
+import {
+  detectOutliers,
+  filterAndRenumberSets,
+  shouldAllowAction,
+  type OutlierWarning,
+} from '../lib/smartFilter'
 import { formatWeight, toKg } from '../lib/units'
 import type { UnitPref, WorkoutDay, WorkoutSession } from '../types/database'
 
@@ -55,7 +61,9 @@ export const LogPage = memo(function LogPage({
   const [selectedDayName, setSelectedDayName] = useState<string>('')
   const [blocks, setBlocks] = useState<DraftExerciseBlock[]>([])
   const [pickerOpen, setPickerOpen] = useState(false)
-  const [saving, setSaving] = useState(false)
+  const [isSaving, setIsSaving] = useState(false)
+  const [outliers, setOutliers] = useState<OutlierWarning[]>([])
+  const lastSaveRef = useRef(0)
 
   const weekNumber = useMemo(
     () => computeWeekNumber(logDate, sessions),
@@ -75,6 +83,7 @@ export const LogPage = memo(function LogPage({
 
   const loadDay = (day: WorkoutDay) => {
     setSelectedDayName(day.day_name)
+    setOutliers([])
     setBlocks(
       day.exercises.map((name, idx) => ({
         id: `ex_${day.id}_${idx}_${Date.now()}`,
@@ -87,6 +96,7 @@ export const LogPage = memo(function LogPage({
 
   const addExerciseBlock = (name: string) => {
     if (!selectedDayName) setSelectedDayName('Workout')
+    setOutliers([])
     setBlocks((prev) => [
       ...prev,
       {
@@ -103,6 +113,7 @@ export const LogPage = memo(function LogPage({
     field: 'weight' | 'reps',
     value: string
   ) => {
+    if (outliers.length > 0) setOutliers([])
     setBlocks((prev) =>
       prev.map((b) =>
         b.id !== blockId
@@ -122,6 +133,7 @@ export const LogPage = memo(function LogPage({
   }
 
   const removeSetRow = (blockId: string, setId: string) => {
+    if (outliers.length > 0) setOutliers([])
     setBlocks((prev) =>
       prev.map((b) =>
         b.id !== blockId ? b : { ...b, sets: b.sets.filter((st) => st.id !== setId) }
@@ -130,39 +142,39 @@ export const LogPage = memo(function LogPage({
   }
 
   const removeExerciseBlock = (blockId: string) => {
+    if (outliers.length > 0) setOutliers([])
     setBlocks((prev) => prev.filter((b) => b.id !== blockId))
   }
 
   const filledSets = useMemo(() => {
-    const out: Array<{ exercise_name: string; set_number: number; weight: number; reps: number }> = []
-    for (const b of blocks) {
-      let num = 0
-      for (const st of b.sets) {
-        const wRaw = st.weight.trim()
-        const rRaw = st.reps.trim()
-        if (wRaw === '' && rRaw === '') continue
-        const wVal = wRaw === '' ? 0 : parseFloat(wRaw)
-        const rVal = rRaw === '' ? 0 : parseInt(rRaw, 10)
-        if (!Number.isFinite(wVal) || wVal < 0 || !Number.isFinite(rVal) || rVal < 0) continue
-        num += 1
-        out.push({
-          exercise_name: b.exercise_name,
-          set_number: num,
-          weight: toKg(wVal, unit),
-          reps: rVal,
-        })
-      }
-    }
-    return out
+    const rawRows = blocks.flatMap((b) =>
+      b.sets.map((st) => ({
+        exercise_name: b.exercise_name,
+        weightRaw: st.weight,
+        repsRaw: st.reps,
+      }))
+    )
+    return filterAndRenumberSets(rawRows, (val) => toKg(val, unit))
   }, [blocks, unit])
 
-  const handleSave = async () => {
+  const commitSave = async (skipOutlierCheck: boolean) => {
+    if (isSaving || !shouldAllowAction(lastSaveRef, 300)) return
     if (filledSets.length === 0) {
       showToast('Enter at least one set before saving.', 'info')
       return
     }
+
+    if (!skipOutlierCheck) {
+      const flagged = detectOutliers(filledSets, sessions, unit)
+      if (flagged.length > 0) {
+        setOutliers(flagged)
+        return
+      }
+    }
+
     const dayLabel = selectedDayName.trim() || 'Workout'
-    setSaving(true)
+    setIsSaving(true)
+    setOutliers([])
     try {
       const prCount = filledSets.filter((st) =>
         isSetPersonalBest(sessions, st.exercise_name, st.weight, st.reps)
@@ -179,16 +191,16 @@ export const LogPage = memo(function LogPage({
       setSelectedDayName('')
       showToast(
         prCount > 0
-          ? `Saved ${dayLabel} · ${prCount} new best${prCount > 1 ? 's' : ''}!`
-          : `Saved ${dayLabel} (${filledSets.length} sets)`,
-        'success',
-        2800
+          ? `Saved · ${prCount} new best${prCount > 1 ? 's' : ''}`
+          : `Saved (${filledSets.length} sets)`,
+        prCount > 0 ? 'pr' : 'success',
+        2600
       )
       onSaved()
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Could not save workout.', 'error')
     } finally {
-      setSaving(false)
+      setIsSaving(false)
     }
   }
 
@@ -435,12 +447,51 @@ export const LogPage = memo(function LogPage({
             )
           })}
 
+          {/* Calm inline outlier confirmation before saving */}
+          {outliers.length > 0 && (
+            <div
+              className="surface-card-elevated space-y-2.5 p-4"
+              style={{ borderColor: 'var(--accent-amber-border)' }}
+              role="status"
+            >
+              <p className="text-xs font-semibold" style={{ color: 'var(--accent-amber-text)' }}>
+                Double-check before saving
+              </p>
+              <ul className="space-y-1 text-xs" style={{ color: 'var(--text-secondary)' }}>
+                {outliers.slice(0, 3).map((w, i) => (
+                  <li key={`${w.exercise_name}_${w.set_number}_${i}`} className="tabular-nums">
+                    <span className="font-medium">{w.exercise_name}</span> (Set {w.set_number}): {w.reason}
+                  </li>
+                ))}
+              </ul>
+              <div className="flex gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setOutliers([])}
+                  className="min-h-[44px] flex-1 rounded-xl border px-3 text-xs font-medium transition active:scale-[0.98]"
+                  style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
+                >
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  disabled={isSaving}
+                  onClick={() => void commitSave(true)}
+                  className="min-h-[44px] flex-1 rounded-xl px-3 text-xs font-semibold text-white transition active:scale-[0.98] disabled:opacity-50"
+                  style={{ backgroundColor: 'var(--accent-emerald)' }}
+                >
+                  Save anyway
+                </button>
+              </div>
+            </div>
+          )}
+
           {/* Bottom-reachable action bar */}
           <div className="flex flex-col gap-2.5 pt-2 sm:flex-row">
             <button
               type="button"
               onClick={() => setPickerOpen(true)}
-              className="flex min-h-[48px] flex-1 items-center justify-center gap-1.5 rounded-2xl border text-sm font-medium"
+              className="flex min-h-[48px] flex-1 items-center justify-center gap-1.5 rounded-2xl border text-sm font-medium transition active:scale-[0.98]"
               style={{
                 backgroundColor: 'var(--bg-surface)',
                 borderColor: 'var(--border-subtle)',
@@ -452,13 +503,13 @@ export const LogPage = memo(function LogPage({
             </button>
             <button
               type="button"
-              disabled={saving || filledSets.length === 0}
-              onClick={() => void handleSave()}
-              className="flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-2xl text-sm font-semibold text-white transition active:scale-[0.99] disabled:opacity-45"
+              disabled={isSaving || filledSets.length === 0}
+              onClick={() => void commitSave(false)}
+              className="flex min-h-[48px] flex-1 items-center justify-center gap-2 rounded-2xl text-sm font-semibold text-white transition active:scale-[0.98] disabled:opacity-45"
               style={{ backgroundColor: 'var(--accent-emerald)' }}
             >
               <Check className="h-4 w-4" aria-hidden="true" />
-              <span>{saving ? 'Saving...' : `Save Workout (${filledSets.length})`}</span>
+              <span>{isSaving ? 'Saving...' : `Save Workout (${filledSets.length})`}</span>
             </button>
           </div>
         </div>

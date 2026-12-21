@@ -1,8 +1,9 @@
-import { memo, useMemo, useState } from 'react'
+import { memo, useMemo, useRef, useState } from 'react'
 import { ArrowDown, ArrowUp, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { ExerciseSelectModal } from '../components/ExerciseSelectModal'
 import { Modal } from '../components/ui/Modal'
 import { useToast } from '../contexts/ToastContext'
+import { shouldAllowAction } from '../lib/smartFilter'
 import type { WorkoutDay, WorkoutSession } from '../types/database'
 
 interface SplitPageProps {
@@ -29,6 +30,7 @@ export const SplitPage = memo(function SplitPage({
   const [pickerOpen, setPickerOpen] = useState(false)
   const [saving, setSaving] = useState(false)
   const [confirmDeleteDay, setConfirmDeleteDay] = useState<WorkoutDay | null>(null)
+  const lastActionRef = useRef(0)
 
   const knownCustomNames = useMemo(() => {
     const names = new Set<string>()
@@ -66,6 +68,7 @@ export const SplitPage = memo(function SplitPage({
   }
 
   const handleSave = async () => {
+    if (saving || !shouldAllowAction(lastActionRef, 300)) return
     const cleanName = dayName.trim()
     if (!cleanName) {
       showToast('Enter a name for this workout day.', 'info')
@@ -75,10 +78,10 @@ export const SplitPage = memo(function SplitPage({
     try {
       if (editingDayId) {
         await onUpdateDay(editingDayId, cleanName, exercises)
-        showToast('Workout day updated', 'success', 1800)
+        showToast('Saved', 'success', 1400)
       } else {
         await onCreateDay(cleanName, exercises)
-        showToast('Workout day added', 'success', 1800)
+        showToast('Saved', 'success', 1400)
       }
       setEditorOpen(false)
     } catch (err) {
@@ -100,7 +103,7 @@ export const SplitPage = memo(function SplitPage({
         <button
           type="button"
           onClick={openNew}
-          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-4 text-sm font-semibold text-white transition active:scale-[0.99]"
+          className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl px-4 text-sm font-semibold text-white transition active:scale-[0.98]"
           style={{ backgroundColor: 'var(--accent-emerald)' }}
         >
           <Plus className="h-4 w-4" aria-hidden="true" />
@@ -353,18 +356,21 @@ export const SplitPage = memo(function SplitPage({
           </button>
           <button
             type="button"
+            disabled={saving}
             onClick={async () => {
-              if (!confirmDeleteDay) return
+              if (!confirmDeleteDay || saving || !shouldAllowAction(lastActionRef, 300)) return
+              setSaving(true)
               try {
                 await onDeleteDay(confirmDeleteDay.id)
                 showToast('Workout day deleted', 'info', 1800)
               } catch (err) {
                 showToast(err instanceof Error ? err.message : 'Could not delete.', 'error')
               } finally {
+                setSaving(false)
                 setConfirmDeleteDay(null)
               }
             }}
-            className="min-h-[44px] rounded-xl border px-4 text-sm font-medium"
+            className="min-h-[44px] rounded-xl border px-4 text-sm font-medium transition active:scale-[0.98] disabled:opacity-50"
             style={{
               backgroundColor: 'var(--bg-surface-elevated)',
               borderColor: 'var(--border-strong)',

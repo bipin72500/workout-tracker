@@ -11,6 +11,7 @@ import {
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import { useTheme } from '../contexts/ThemeContext'
 import { buildExerciseProgression, getAllLoggedExerciseNames } from '../lib/math'
+import { getCoachInsights } from '../lib/smartCoach'
 import type { ChartMetric, Timeframe, UnitPref, WorkoutSession } from '../types/database'
 
 interface ProgressPageProps {
@@ -43,6 +44,11 @@ export const ProgressPage = memo(function ProgressPage({ sessions, unit }: Progr
         ? buildExerciseProgression(sessions, activeExercise, timeframe, unit)
         : null,
     [sessions, activeExercise, timeframe, unit]
+  )
+
+  const insights = useMemo(
+    () => (activeExercise ? getCoachInsights(sessions, activeExercise, unit) : []),
+    [sessions, activeExercise, unit]
   )
 
   const chartStyle = useMemo(() => {
@@ -89,7 +95,7 @@ export const ProgressPage = memo(function ProgressPage({ sessions, unit }: Progr
               type="button"
               onClick={() => setTimeframe(tf)}
               aria-pressed={timeframe === tf}
-              className="min-h-[38px] rounded-lg px-3.5 text-xs font-medium transition-colors"
+              className="min-h-[40px] rounded-lg px-3.5 text-xs font-medium transition active:scale-[0.98]"
               style={
                 timeframe === tf
                   ? { backgroundColor: 'var(--bg-surface-muted)', color: 'var(--text-primary)' }
@@ -139,7 +145,7 @@ export const ProgressPage = memo(function ProgressPage({ sessions, unit }: Progr
               type="button"
               onClick={() => setMetric(m.id)}
               aria-pressed={metric === m.id}
-              className="min-h-[38px] rounded-lg px-3 text-xs font-medium transition-colors"
+              className="min-h-[40px] rounded-lg px-3 text-xs font-medium transition active:scale-[0.98]"
               style={
                 metric === m.id
                   ? { backgroundColor: 'var(--bg-surface-muted)', color: 'var(--text-primary)' }
@@ -182,25 +188,33 @@ export const ProgressPage = memo(function ProgressPage({ sessions, unit }: Progr
             </div>
           </div>
 
-          {/* Calm non-red note */}
-          <div
-            className="rounded-2xl border px-4 py-3 text-xs leading-relaxed"
-            style={
-              data.note.tone === 'positive'
-                ? {
-                    backgroundColor: 'var(--accent-emerald-soft)',
-                    borderColor: 'var(--accent-emerald-border)',
-                    color: 'var(--accent-emerald-text)',
+          {/* Local mini-AI: 1–2 concise, calm insights */}
+          {insights.length > 0 && (
+            <div className="space-y-2" aria-label="Local training insights">
+              {insights.map((ins, i) => (
+                <div
+                  key={`${ins.label}_${i}`}
+                  className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 rounded-2xl border px-4 py-3 text-xs leading-relaxed"
+                  style={
+                    ins.tone === 'positive'
+                      ? {
+                          backgroundColor: 'var(--accent-emerald-soft)',
+                          borderColor: 'var(--accent-emerald-border)',
+                          color: 'var(--accent-emerald-text)',
+                        }
+                      : {
+                          backgroundColor: 'var(--bg-surface)',
+                          borderColor: 'var(--border-subtle)',
+                          color: 'var(--text-secondary)',
+                        }
                   }
-                : {
-                    backgroundColor: 'var(--bg-surface)',
-                    borderColor: 'var(--border-subtle)',
-                    color: 'var(--text-secondary)',
-                  }
-            }
-          >
-            {data.note.text}
-          </div>
+                >
+                  <span className="font-semibold">{ins.label}</span>
+                  <span className="tabular-nums">{ins.text}</span>
+                </div>
+              ))}
+            </div>
+          )}
         </>
       )}
 

@@ -1,6 +1,6 @@
 export type UnitPref = 'kg' | 'lbs'
 
-export type NavTab = 'log' | 'history' | 'split' | 'progress'
+export type NavTab = 'log' | 'split' | 'progress'
 
 export type Timeframe = '1M' | '3M' | '6M' | 'All'
 
