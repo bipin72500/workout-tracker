@@ -171,7 +171,7 @@ export const WeeklyAnalysisSection = memo(function WeeklyAnalysisSection({
       <div className="grid grid-cols-3 gap-3">
         <div className="surface-card p-3.5">
           <span className="text-[11px] uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
-            Strength Score
+            Strength
           </span>
           <div className="tabular-nums mt-1 text-lg font-semibold sm:text-xl">
             {analysis.latestWeek && analysis.latestWeek.strengthScore > 0
@@ -188,15 +188,15 @@ export const WeeklyAnalysisSection = memo(function WeeklyAnalysisSection({
                     : 'var(--text-muted)',
               }}
             >
-              {analysis.latestStrengthWowPct > 0 ? '+' : ''}
-              {analysis.latestStrengthWowPct}% WoW
+              {analysis.latestStrengthWowPct > 0 ? '↑ +' : analysis.latestStrengthWowPct < 0 ? '↓ ' : '→ '}
+              {analysis.latestStrengthWowPct}% vs last wk
             </span>
           )}
         </div>
 
         <div className="surface-card p-3.5">
           <span className="text-[11px] uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
-            Weekly Vol
+            Weight Lifted
           </span>
           <div className="tabular-nums mt-1 text-lg font-semibold sm:text-xl">
             {analysis.latestWeek
@@ -210,13 +210,13 @@ export const WeeklyAnalysisSection = memo(function WeeklyAnalysisSection({
 
         <div className="surface-card p-3.5">
           <span className="text-[11px] uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
-            Recovery
+            Rest
           </span>
           <div className="tabular-nums mt-1 text-lg font-semibold sm:text-xl">
             {analysis.avgRecoveryIndex !== null ? `${analysis.avgRecoveryIndex}%` : '—'}
           </div>
           <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-            {analysis.avgRecoveryIndex !== null ? 'avg check-in' : 'optional'}
+            {analysis.avgRecoveryIndex !== null ? 'avg rested' : 'optional'}
           </span>
         </div>
       </div>
@@ -234,7 +234,7 @@ export const WeeklyAnalysisSection = memo(function WeeklyAnalysisSection({
             color: 'var(--text-primary)',
           }}
         >
-          <option value="">All Exercises (avg best e1RM)</option>
+          <option value="">All Exercises (average strength)</option>
           {exerciseOptions.map((name) => (
             <option key={name} value={name}>
               {name}
@@ -245,7 +245,7 @@ export const WeeklyAnalysisSection = memo(function WeeklyAnalysisSection({
         <select
           value={splitFilter}
           onChange={(e) => setSplitFilter(e.target.value)}
-          aria-label="Filter weekly chart by split day"
+          aria-label="Filter weekly chart by plan day"
           className="min-h-[42px] flex-1 rounded-xl border px-3 text-xs font-medium"
           style={{
             backgroundColor: 'var(--bg-surface)',
@@ -253,7 +253,7 @@ export const WeeklyAnalysisSection = memo(function WeeklyAnalysisSection({
             color: 'var(--text-primary)',
           }}
         >
-          <option value="">All Split Days</option>
+          <option value="">All Workout Days</option>
           {splitOptions.map((name) => (
             <option key={name} value={name}>
               {name}
@@ -262,22 +262,22 @@ export const WeeklyAnalysisSection = memo(function WeeklyAnalysisSection({
         </select>
       </div>
 
-      {/* Chart 1: Week-by-Week Strength & Volume */}
+      {/* Chart 1: Week-by-Week Strength & Total Weight Lifted */}
       <div className="surface-card cv-card pan-y-card p-4 sm:p-5">
         <div className="mb-3">
           <h3 className="flex items-center gap-2 text-sm font-semibold">
             <TrendingUp className="h-4 w-4" style={{ color: 'var(--accent-emerald)' }} aria-hidden="true" />
-            Week-by-Week Strength &amp; Volume
+            Weekly Strength &amp; Weight Lifted
           </h3>
           <p className="mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
-            Weekly tonnage bars overlaid with best e1RM &amp; 3-week moving average.
+            Total weight lifted each week alongside your smooth strength trend.
           </p>
         </div>
 
-        <div className="h-60 w-full" role="img" aria-label="Composed chart of weekly volume bars and e1RM strength trendline">
+        <div className="h-60 w-full" role="img" aria-label="Composed chart of weekly weight lifted bars and strength trendline">
           {analysis.weeks.length === 0 ? (
             <div className="flex h-full items-center justify-center rounded-xl border border-dashed px-4 text-center text-xs" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}>
-              Log a workout to populate week-by-week strength and tonnage trends.
+              Log a workout to see your weekly strength and weight lifted trends.
             </div>
           ) : (
             <ResponsiveContainer width="100%" height="100%">
@@ -289,9 +289,9 @@ export const WeeklyAnalysisSection = memo(function WeeklyAnalysisSection({
                 <Tooltip
                   contentStyle={chartStyles.tooltip}
                   formatter={(value, name) => {
-                    if (name === 'volume') return [`${Number(value).toLocaleString()} ${unit}`, 'Volume']
-                    if (name === 'strengthTrend') return [`${value} ${unit}`, '3-Wk Avg e1RM']
-                    return [`${value} ${unit}`, 'Best e1RM']
+                    if (name === 'volume') return [`${Number(value).toLocaleString()} ${unit}`, 'Weight Lifted']
+                    if (name === 'strengthTrend') return [`${value} ${unit}`, 'Smooth Trend']
+                    return [`${value} ${unit}`, 'Est. Strength']
                   }}
                 />
                 <Bar
@@ -328,22 +328,22 @@ export const WeeklyAnalysisSection = memo(function WeeklyAnalysisSection({
         </div>
       </div>
 
-      {/* Chart 2: Recovery vs. Strength Overlay */}
+      {/* Chart 2: Rest vs. Strength */}
       <div className="surface-card cv-card pan-y-card p-4 sm:p-5">
         <div className="mb-3">
           <h3 className="flex items-center gap-2 text-sm font-semibold">
             <HeartPulse className="h-4 w-4" style={{ color: chartStyles.recovery }} aria-hidden="true" />
-            Recovery vs. Strength Overlay
+            Rest vs. Strength
           </h3>
           <p className="mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
-            See how optional sleep, energy &amp; soreness align with weekly strength shifts.
+            See how your sleep and energy match up with your weekly strength.
           </p>
         </div>
 
-        <div className="h-56 w-full" role="img" aria-label="Overlay chart comparing Recovery Index percentage with weekly Strength Score">
+        <div className="h-56 w-full" role="img" aria-label="Overlay chart comparing how rested you are with weekly strength">
           {!hasRecoveryData ? (
             <div className="flex h-full items-center justify-center rounded-xl border border-dashed px-4 text-center text-xs" style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}>
-              Log an optional Recovery Check-in on the Workout tab to overlay sleep &amp; readiness with strength.
+              Log your sleep on the Today tab to see how rest lines up with strength.
             </div>
           ) : (
             <ResponsiveContainer width="100%" height="100%">
@@ -355,8 +355,8 @@ export const WeeklyAnalysisSection = memo(function WeeklyAnalysisSection({
                 <Tooltip
                   contentStyle={chartStyles.tooltip}
                   formatter={(value, name) => {
-                    if (name === 'recoveryIndex') return [`${value}%`, 'Recovery Index']
-                    return [`${value} ${unit}`, 'Strength Score (e1RM)']
+                    if (name === 'recoveryIndex') return [`${value}%`, 'How Rested']
+                    return [`${value} ${unit}`, 'Est. Strength']
                   }}
                 />
                 <Line

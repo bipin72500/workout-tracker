@@ -56,6 +56,7 @@ import {
   saveRoutine,
   seedSampleData,
   updateDietLog,
+  updateSingleSetLog,
   upsertBodyMetric,
   upsertRecoveryLog,
   upsertSleepLog,
@@ -560,6 +561,8 @@ function AuthenticatedApp() {
 
           {activeTab === 'workout' && (
             <WorkoutPage
+              selectedDate={selectedDate}
+              onChangeDate={() => setActiveTab('today')}
               routines={routines}
               sessions={sessions}
               customExercises={customExercises}
@@ -609,7 +612,7 @@ function AuthenticatedApp() {
               trainingBlockName={trainingBlockName}
               onStartNewBlock={async (name, startDate) => {
                 await patchProfile({ training_block_name: name, split_start_date: startDate })
-                showToast(`Updated block: ${name}`, 'success')
+                showToast(`Updated plan: ${name}`, 'success')
               }}
               onSaveRoutine={handleSaveRoutine}
               onDuplicateRoutine={async (r) => {
@@ -652,6 +655,38 @@ function AuthenticatedApp() {
               onJumpToDate={(dateKey) => {
                 setSelectedDate(dateKey)
                 setActiveTab('today')
+              }}
+              onInlineEditSet={async (sessionId, setId, patch) => {
+                const previous = sessions
+                let nextVolumeKg = 0
+                const optimistic = sessions.map((session) => {
+                  if (session.id !== sessionId) return session
+                  let volume = 0
+                  const exercises = (session.exercises ?? []).map((ex) => ({
+                    ...ex,
+                    sets: (ex.sets ?? []).map((st) => {
+                      const next = st.id === setId ? { ...st, ...patch } : st
+                      if (next.completed && next.set_type !== 'warmup') {
+                        volume += next.weight_kg * next.reps
+                      }
+                      return next
+                    }),
+                  }))
+                  nextVolumeKg = Math.round(volume * 100) / 100
+                  return { ...session, total_volume_kg: nextVolumeKg, exercises }
+                })
+                setSessions(optimistic)
+                try {
+                  await updateSingleSetLog(userId, setId, sessionId, patch, nextVolumeKg)
+                  showToast('Saved', 'success', 1400)
+                } catch (err) {
+                  setSessions(previous)
+                  showToast(
+                    err instanceof Error ? `Reverted — ${err.message}` : 'Sync failed — change reverted.',
+                    'error',
+                    3500
+                  )
+                }
               }}
               onDeleteSession={async (id) => {
                 await deleteWorkoutSession(userId, id)

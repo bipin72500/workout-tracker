@@ -30,6 +30,7 @@ import {
   getExerciseHistory,
   getPreviousSetsForExercise,
 } from '../lib/progression'
+import { formatHeaderDate } from '../lib/dateUtils'
 import {
   formatDuration,
   formatShortDate,
@@ -56,6 +57,8 @@ import type {
 } from '../types/database'
 
 interface WorkoutPageProps {
+  selectedDate: string
+  onChangeDate: () => void
   routines: Routine[]
   sessions: WorkoutSession[]
   customExercises: CustomExercise[]
@@ -120,11 +123,25 @@ const SessionElapsedClock = memo(function SessionElapsedClock({ startedAt }: { s
   )
 })
 
-function formatSimpleLast(weightKg: number, reps: number, unit: UnitPref): string {
-  return `Last: ${formatWeight(weightKg, unit, true)} × ${reps}`
+function formatSimpleLast(
+  weightKg: number,
+  reps: number,
+  unit: UnitPref,
+  suggestedWeightKg: number | null
+): string {
+  const base = `Last: ${formatWeight(weightKg, unit, true)} × ${reps}`
+  if (suggestedWeightKg && suggestedWeightKg > weightKg) {
+    return `${base} — try ${formatWeight(suggestedWeightKg, unit, true)} today`
+  }
+  if (reps > 0) {
+    return `${base} — try ${reps + 1} reps today`
+  }
+  return base
 }
 
 export function WorkoutPage({
+  selectedDate,
+  onChangeDate,
   routines,
   sessions,
   customExercises,
@@ -410,8 +427,21 @@ export function WorkoutPage({
         <header className="space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Today</h1>
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Workout</h1>
+                <button
+                  type="button"
+                  onClick={onChangeDate}
+                  className="tabular-nums rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors hover:border-[var(--border-strong)]"
+                  style={{
+                    borderColor: 'var(--accent-emerald-border)',
+                    backgroundColor: 'var(--accent-emerald-soft)',
+                    color: 'var(--accent-emerald-text)',
+                  }}
+                  title="Change date in Today diary"
+                >
+                  {formatHeaderDate(selectedDate)}
+                </button>
                 <span
                   className="tabular-nums rounded-full border px-2.5 py-0.5 text-[11px] font-medium"
                   style={{
@@ -424,7 +454,7 @@ export function WorkoutPage({
                 </span>
               </div>
               <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>
-                Manual blank inputs every session. Past records appear strictly as read-only reference.
+                Simple sets, weight, and reps — inputs start blank every time.
               </p>
             </div>
 
@@ -437,7 +467,7 @@ export function WorkoutPage({
               className="min-h-[38px] rounded-xl border px-3 text-xs font-medium transition-colors hover:border-[var(--border-strong)]"
               style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
             >
-              New Block
+              New Plan
             </button>
           </div>
 
@@ -881,7 +911,12 @@ export function WorkoutPage({
 
                     <p className="tabular-nums mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
                       {rec.lastTopSet
-                        ? formatSimpleLast(rec.lastTopSet.weight_kg, rec.lastTopSet.reps, unit)
+                        ? formatSimpleLast(
+                            rec.lastTopSet.weight_kg,
+                            rec.lastTopSet.reps,
+                            unit,
+                            rec.suggestedWeightKg
+                          )
                         : 'No previous record yet'}
                     </p>
                   </div>

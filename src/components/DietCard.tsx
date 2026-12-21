@@ -70,6 +70,7 @@ export const DietCard = memo(function DietCard({
   const [category, setCategory] = useState<FoodCategory | 'All'>('All')
   const [selectedFood, setSelectedFood] = useState<FoodItem | null>(null)
   const [quantityInput, setQuantityInput] = useState('') // Zero auto-fill: starts blank
+  const [amountMode, setAmountMode] = useState<'grams' | 'servings'>('servings')
   const [saving, setSaving] = useState(false)
 
   // Inline custom food creator
@@ -137,25 +138,41 @@ export const DietCard = memo(function DietCard({
     return map
   }, [logs])
 
+  const detectBaseUnit = (label: string): 'g' | 'ml' | null => {
+    const clean = label.trim().toLowerCase()
+    if (clean === '100g' || clean === '100 g') return 'g'
+    if (clean === '100ml' || clean === '100 ml') return 'ml'
+    return null
+  }
+
   const openPicker = (defaultMeal: MealType = 'Lunch') => {
     setMealType(defaultMeal)
     setQuery('')
     setCategory('All')
     setSelectedFood(null)
     setQuantityInput('')
+    setAmountMode('servings')
     setCreatingCustom(false)
     setPickerOpen(true)
   }
 
-  const parsedQty = quantityInput.trim() === '' ? 0 : parseFloat(quantityInput)
+  const baseUnit = selectedFood ? detectBaseUnit(selectedFood.servingLabel) : null
+  const isGramsMode = Boolean(baseUnit && amountMode === 'grams')
+  const rawNum = quantityInput.trim() === '' ? 0 : parseFloat(quantityInput)
+  const parsedQty =
+    Number.isFinite(rawNum) && rawNum > 0
+      ? isGramsMode
+        ? Math.round((rawNum / 100) * 1000) / 1000
+        : rawNum
+      : 0
   const previewMacros = selectedFood
-    ? calculateFoodMacros(selectedFood, Number.isFinite(parsedQty) ? parsedQty : 0)
+    ? calculateFoodMacros(selectedFood, parsedQty)
     : null
 
   const handleSaveEntry = async () => {
     if (!selectedFood) return
     if (!Number.isFinite(parsedQty) || parsedQty <= 0) {
-      showToast('Enter a valid serving quantity.', 'info')
+      showToast(isGramsMode ? `Enter a valid amount in ${baseUnit}.` : 'Enter a valid amount.', 'info')
       return
     }
     const macros = calculateFoodMacros(selectedFood, parsedQty)
@@ -281,11 +298,26 @@ export const DietCard = memo(function DietCard({
 
       {/* Daily macro summary + optional target bars */}
       {(logs.length > 0 || targets.calories) && (
-        <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-          <MacroTile label="Calories" value={Math.round(totals.calories)} unit="kcal" target={targets.calories} />
-          <MacroTile label="Protein" value={Math.round(totals.protein_g * 10) / 10} unit="g" target={targets.protein_g} accent />
-          <MacroTile label="Carbs" value={Math.round(totals.carbs_g * 10) / 10} unit="g" target={targets.carbs_g} />
-          <MacroTile label="Fats" value={Math.round(totals.fats_g * 10) / 10} unit="g" target={targets.fats_g} />
+        <div className="mt-4 space-y-2.5">
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            <MacroTile label="Calories" value={Math.round(totals.calories)} unit="kcal" target={targets.calories} />
+            <MacroTile label="Protein" value={Math.round(totals.protein_g * 10) / 10} unit="g" target={targets.protein_g} accent />
+            <MacroTile label="Carbs" value={Math.round(totals.carbs_g * 10) / 10} unit="g" target={targets.carbs_g} />
+            <MacroTile label="Fats" value={Math.round(totals.fats_g * 10) / 10} unit="g" target={targets.fats_g} />
+          </div>
+          {(targets.protein_g || targets.calories) && (
+            <p className="tabular-nums text-xs" style={{ color: 'var(--text-muted)' }}>
+              {targets.protein_g && targets.protein_g > 0
+                ? totals.protein_g >= targets.protein_g
+                  ? 'Daily protein goal reached.'
+                  : `${Math.ceil(targets.protein_g - totals.protein_g)}g more protein to reach today's goal.`
+                : targets.calories && targets.calories > 0
+                  ? totals.calories >= targets.calories
+                    ? 'Daily calorie goal reached.'
+                    : `${Math.ceil(targets.calories - totals.calories)} kcal left for today's goal.`
+                  : null}
+            </p>
+          )}
         </div>
       )}
 
@@ -492,23 +524,63 @@ export const DietCard = memo(function DietCard({
               ))}
             </div>
 
-            <label className="block">
-              <span className="mb-1 block text-[11px] uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
-                Quantity (× {selectedFood.servingLabel})
-              </span>
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+                  {isGramsMode ? `Amount (${baseUnit})` : `Amount (× ${selectedFood.servingLabel})`}
+                </span>
+                {baseUnit && (
+                  <div
+                    className="inline-flex rounded-lg border p-0.5 text-[11px]"
+                    style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-subtle)' }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAmountMode('grams')
+                        setQuantityInput('')
+                      }}
+                      className="rounded-md px-2.5 py-1 font-medium"
+                      style={
+                        isGramsMode
+                          ? { backgroundColor: 'var(--bg-surface-muted)', color: 'var(--text-primary)' }
+                          : { color: 'var(--text-muted)' }
+                      }
+                    >
+                      {baseUnit}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAmountMode('servings')
+                        setQuantityInput('')
+                      }}
+                      className="rounded-md px-2.5 py-1 font-medium"
+                      style={
+                        !isGramsMode
+                          ? { backgroundColor: 'var(--bg-surface-muted)', color: 'var(--text-primary)' }
+                          : { color: 'var(--text-muted)' }
+                      }
+                    >
+                      × 100{baseUnit}
+                    </button>
+                  </div>
+                )}
+              </div>
               <input
                 type="number"
                 inputMode="decimal"
-                step="0.25"
+                step={isGramsMode ? '5' : '0.25'}
                 min="0"
                 value={quantityInput}
                 onChange={(e) => setQuantityInput(e.target.value)}
-                placeholder="Enter servings (e.g., 1, 1.5, 2)"
+                placeholder={isGramsMode ? `e.g., 150 ${baseUnit}` : 'e.g., 1, 1.5, 2'}
                 autoFocus
+                aria-label={isGramsMode ? `Amount in ${baseUnit}` : 'Serving count'}
                 className="tabular-nums min-h-[48px] w-full rounded-xl border px-3.5 text-base font-semibold"
                 style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
               />
-            </label>
+            </div>
 
             {previewMacros && parsedQty > 0 && (
               <div className="grid grid-cols-4 gap-2 rounded-xl border p-3 text-center" style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface-elevated)' }}>
@@ -628,6 +700,7 @@ export const DietCard = memo(function DietCard({
                     type="button"
                     onClick={() => {
                       setSelectedFood(food)
+                      setAmountMode(detectBaseUnit(food.servingLabel) ? 'grams' : 'servings')
                       setQuantityInput('')
                     }}
                     className="cv-row flex min-h-[54px] w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left transition-colors hover:bg-[var(--bg-surface-elevated)]"

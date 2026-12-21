@@ -588,3 +588,83 @@ function buildInsightCard(params: {
     message: 'Consolidating gains — holding your baseline smoothly.',
   }
 }
+
+/* =====================================================================
+ * SIMPLE SMART HELPERS: 7-day rolling weight avg + maintenance calories
+ * ===================================================================== */
+export function computeRollingWeightAverage<T extends { date: string; weight: number }>(
+  points: T[],
+  windowDays = 7
+): Array<T & { smoothWeight: number }> {
+  const sorted = [...points].sort((a, b) => a.date.localeCompare(b.date))
+  return sorted.map((pt) => {
+    const endMs = parseLocalDateStart(pt.date).getTime()
+    const startMs = endMs - (windowDays - 1) * 86400000
+    const inWindow = sorted.filter((other) => {
+      const ms = parseLocalDateStart(other.date).getTime()
+      return ms >= startMs && ms <= endMs
+    })
+    const avgVal =
+      inWindow.reduce((sum, item) => sum + item.weight, 0) / Math.max(1, inWindow.length)
+    return {
+      ...pt,
+      smoothWeight: Math.round(avgVal * 10) / 10,
+    }
+  })
+}
+
+/**
+ * Estimates daily maintenance calories from real calorie + body weight logs.
+ * Returns null until at least 14 days span, 5+ logged diet days, and 2+ weigh-ins exist.
+ */
+export function estimateMaintenanceCalories(params: {
+  dailyCalories: Array<{ date: string; calories: number }>
+  dailyWeightsKg: Array<{ date: string; weightKg: number }>
+}): { calories: number; avgIntake: number; weeklyWeightDeltaKg: number } | null {
+  const calSorted = [...params.dailyCalories]
+    .filter((d) => d.calories > 0)
+    .sort((a, b) => a.date.localeCompare(b.date))
+  const wtSorted = [...params.dailyWeightsKg]
+    .filter((w) => w.weightKg > 0)
+    .sort((a, b) => a.date.localeCompare(b.date))
+
+  if (calSorted.length < 5 || wtSorted.length < 2) return null
+
+  const firstWt = wtSorted[0]
+  const lastWt = wtSorted[wtSorted.length - 1]
+  const spanDays =
+    (parseLocalDateStart(lastWt.date).getTime() - parseLocalDateStart(firstWt.date).getTime()) /
+    86400000
+
+  if (spanDays < 14) return null
+
+  const firstMs = parseLocalDateStart(firstWt.date).getTime()
+  const lastMs = parseLocalDateStart(lastWt.date).getTime()
+  const inRangeCals = calSorted.filter((c) => {
+    const ms = parseLocalDateStart(c.date).getTime()
+    return ms >= firstMs && ms <= lastMs
+  })
+
+  if (inRangeCals.length < 5) return null
+
+  const avgIntake = Math.round(
+    inRangeCals.reduce((acc, c) => acc + c.calories, 0) / inRangeCals.length
+  )
+
+  // Average earliest & latest 2 weigh-ins when available to reduce water noise
+  const startAvgKg =
+    wtSorted.length >= 4 ? (wtSorted[0].weightKg + wtSorted[1].weightKg) / 2 : firstWt.weightKg
+  const endAvgKg =
+    wtSorted.length >= 4
+      ? (wtSorted[wtSorted.length - 1].weightKg + wtSorted[wtSorted.length - 2].weightKg) / 2
+      : lastWt.weightKg
+
+  const weightDeltaKg = endAvgKg - startAvgKg
+  const dailyEnergyDelta = (weightDeltaKg * 7700) / spanDays
+  const rawMaintenance = Math.round((avgIntake - dailyEnergyDelta) / 25) * 25
+
+  if (rawMaintenance < 1200 || rawMaintenance > 6000) return null
+
+  const weeklyWeightDeltaKg = Math.round((weightDeltaKg / spanDays) * 7 * 100) / 100
+  return { calories: rawMaintenance, avgIntake, weeklyWeightDeltaKg }
+}

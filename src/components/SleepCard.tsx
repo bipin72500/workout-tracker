@@ -92,9 +92,15 @@ export const SleepCard = memo(function SleepCard({
         <div className="flex items-center gap-2.5">
           <Moon className="h-4.5 w-4.5" style={{ color: '#8B9BB4' }} aria-hidden="true" />
           <div>
-            <h2 className="text-base font-semibold tracking-tight">Sleep &amp; Recovery</h2>
+            <h2 className="text-base font-semibold tracking-tight">Sleep &amp; Rest</h2>
             <p className="tabular-nums text-xs" style={{ color: 'var(--text-muted)' }}>
-              {liveRecovery !== null ? `Recovery Index: ${liveRecovery}%` : 'Log hours & feel manually'}
+              {liveRecovery !== null
+                ? liveRecovery >= 75
+                  ? `Well rested (${liveRecovery}%)`
+                  : liveRecovery >= 50
+                    ? `Steady rest (${liveRecovery}%)`
+                    : `Take it easy today (${liveRecovery}%)`
+                : 'Log hours slept & how you feel'}
             </p>
           </div>
         </div>

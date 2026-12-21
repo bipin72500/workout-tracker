@@ -27,11 +27,16 @@ import { WeeklyAnalysisSection } from '../components/WeeklyAnalysisSection'
 import { Modal } from '../components/ui/Modal'
 import { useTheme } from '../contexts/ThemeContext'
 import { useToast } from '../contexts/ToastContext'
-import { formatShortKey, getCutoffDateKey, getLocalDateKey } from '../lib/dateUtils'
+import { addDaysToKey, formatShortKey, getCutoffDateKey, getLocalDateKey } from '../lib/dateUtils'
 import { exportBackupJson, exportDiaryCsv, exportLogsCsv, type UnifiedDiaryCsvRow } from '../lib/exportUtils'
 import { calculateE1RM } from '../lib/progression'
-import { formatDurationShort, formatVolume, formatWeight, fromKg } from '../lib/units'
-import { computeBmi, computeRecoveryIndex } from '../lib/weeklyAnalytics'
+import { formatDurationShort, formatVolume, formatWeight, fromKg, toKg } from '../lib/units'
+import {
+  computeBmi,
+  computeRecoveryIndex,
+  computeRollingWeightAverage,
+  estimateMaintenanceCalories,
+} from '../lib/weeklyAnalytics'
 import type {
   BodyMetric,
   BodyweightLog,
@@ -41,6 +46,7 @@ import type {
   DietLog,
   RecoveryLog,
   Routine,
+  SetLog,
   SleepLog,
   Timeframe,
   UnitPref,
@@ -66,6 +72,11 @@ interface TrackPageProps {
   trainingBlockName: string | null | undefined
   unit: UnitPref
   onJumpToDate: (dateKey: string) => void
+  onInlineEditSet: (
+    sessionId: string,
+    setId: string,
+    patch: { weight_kg: number; reps: number; rir: number | null }
+  ) => Promise<void>
   onDeleteSession: (id: string) => Promise<void>
   onDeleteDietLog: (id: string) => Promise<void>
   onDeleteSleepLog: (id: string) => Promise<void>
@@ -90,6 +101,7 @@ export const TrackPage = memo(function TrackPage({
   trainingBlockName,
   unit,
   onJumpToDate,
+  onInlineEditSet,
   onDeleteSession,
   onDeleteDietLog,
   onDeleteSleepLog,
@@ -101,6 +113,8 @@ export const TrackPage = memo(function TrackPage({
   const [timeframe, setTimeframe] = useState<DiaryTimeframe>('1M')
   const [selectedExercise, setSelectedExercise] = useState<string>('')
   const [inspectDate, setInspectDate] = useState<string | null>(null)
+  const [editingSet, setEditingSet] = useState<{ setId: string; field: 'weight' | 'reps' } | null>(null)
+  const [editingVal, setEditingVal] = useState('')
 
   const cutoffKey = useMemo(() => getCutoffDateKey(timeframe), [timeframe])
 
@@ -272,20 +286,78 @@ export const TrackPage = memo(function TrackPage({
     [unifiedRows]
   )
 
-  const bodySeries = useMemo(
-    () =>
-      [...unifiedRows]
-        .reverse()
-        .filter((r) => r.body !== null)
-        .map((r) => ({
-          label: r.dateLabel,
-          weight: r.weightDisplay,
-          bmi: r.body?.bmi ?? null,
-        })),
-    [unifiedRows]
-  )
+  const bodySeries = useMemo(() => {
+    const raw = [...unifiedRows]
+      .reverse()
+      .filter((r) => r.body !== null)
+      .map((r) => ({
+        date: r.date,
+        label: r.dateLabel,
+        weight: r.weightDisplay ?? 0,
+        bmi: r.body?.bmi ?? null,
+      }))
+    return computeRollingWeightAverage(raw, 7)
+  }, [unifiedRows])
 
-  // Calm, combined Gentle Insights across Workout + Sleep + Diet
+  // Silent smart math: estimate daily maintenance calories across all logged food + weight history
+  const maintenanceEstimate = useMemo(() => {
+    const dailyCalories = [...dietByDate.entries()].map(([date, info]) => ({
+      date,
+      calories: info.calories,
+    }))
+    const dailyWeightsKg = [...mergedBodyByDate.entries()].map(([date, info]) => ({
+      date,
+      weightKg: info.weight_kg,
+    }))
+    return estimateMaintenanceCalories({ dailyCalories, dailyWeightsKg })
+  }, [dietByDate, mergedBodyByDate])
+
+  // Simple "This Week vs Last Week" digest across all 4 pillars
+  const weeklyDigest = useMemo(() => {
+    const todayKey = getLocalDateKey()
+    const curStart = addDaysToKey(todayKey, -6)
+    const prevStart = addDaysToKey(todayKey, -13)
+    const prevEnd = addDaysToKey(todayKey, -7)
+
+    const factor = unit === 'lbs' ? 2.2046226218 : 1
+    const inRange = (k: string, start: string, end: string) => k >= start && k <= end
+
+    const curSessions = sessions.filter((s) => inRange(getLocalDateKey(s.started_at), curStart, todayKey))
+    const prevSessions = sessions.filter((s) => inRange(getLocalDateKey(s.started_at), prevStart, prevEnd))
+
+    const curVol = Math.round(curSessions.reduce((a, s) => a + s.total_volume_kg, 0) * factor)
+    const prevVol = Math.round(prevSessions.reduce((a, s) => a + s.total_volume_kg, 0) * factor)
+
+    const curDietDays = [...dietByDate.entries()].filter(([k]) => inRange(k, curStart, todayKey))
+    const avgCal =
+      curDietDays.length > 0
+        ? Math.round(curDietDays.reduce((a, [, d]) => a + d.calories, 0) / curDietDays.length)
+        : null
+    const avgProt =
+      curDietDays.length > 0
+        ? Math.round(curDietDays.reduce((a, [, d]) => a + d.protein, 0) / curDietDays.length)
+        : null
+
+    const curSleep = [...mergedSleepByDate.entries()]
+      .filter(([k, s]) => inRange(k, curStart, todayKey) && s.sleep_hours !== null)
+      .map(([, s]) => s.sleep_hours as number)
+    const avgSleep =
+      curSleep.length > 0
+        ? Math.round((curSleep.reduce((a, b) => a + b, 0) / curSleep.length) * 10) / 10
+        : null
+
+    return {
+      workouts: curSessions.length,
+      workoutsDiff: curSessions.length - prevSessions.length,
+      vol: curVol,
+      volDiffPct: prevVol > 0 ? Math.round(((curVol - prevVol) / prevVol) * 100) : null,
+      avgCal,
+      avgProt,
+      avgSleep,
+    }
+  }, [sessions, dietByDate, mergedSleepByDate, unit])
+
+  // Calm, plain-English Gentle Insights across Workout + Sleep + Diet
   const gentleInsights = useMemo(() => {
     const notes: string[] = []
     const sleepVals = unifiedRows
@@ -301,13 +373,13 @@ export const TrackPage = memo(function TrackPage({
     const workoutsCount = unifiedRows.reduce((acc, r) => acc + r.sessions.length, 0)
 
     if (workoutsCount > 0) {
-      notes.push(`${workoutsCount} workout session${workoutsCount > 1 ? 's' : ''} logged in this window.`)
+      notes.push(`${workoutsCount} workout${workoutsCount > 1 ? 's' : ''} logged in this period.`)
     }
     if (avgRec !== null) {
       notes.push(
         avgRec >= 70
-          ? `Recovery is steady (${avgRec}% average) — solid base for progressive overload.`
-          : `Recovery averaged ${avgRec}% recently — no rush; prioritize rest and lighter sets when needed.`
+          ? `You've been well rested (${avgRec}% avg) — great base for building strength.`
+          : `Rest averaged ${avgRec}% recently — no rush, lighter sessions and extra sleep help.`
       )
     }
     if (avgProt !== null) {
@@ -315,18 +387,23 @@ export const TrackPage = memo(function TrackPage({
       if (target && target > 0) {
         notes.push(
           avgProt >= target * 0.9
-            ? `Protein averaging ${avgProt}g/day — right around your ${target}g target.`
-            : `Protein averaging ${avgProt}g/day (target ${target}g) — gentle bumps help recovery.`
+            ? `Protein averaged ${avgProt}g/day — right near your ${target}g goal.`
+            : `Protein averaged ${avgProt}g/day (goal ${target}g) — small boosts help recovery.`
         )
       } else {
-        notes.push(`Protein averaging ${avgProt}g/day across logged days.`)
+        notes.push(`Protein averaged ${avgProt}g/day on logged days.`)
       }
     }
+    if (maintenanceEstimate) {
+      notes.push(
+        `Your body maintains around ${maintenanceEstimate.calories.toLocaleString()} kcal/day (estimated from your food & weight logs).`
+      )
+    }
     if (notes.length === 0) {
-      notes.push('Log workouts, meals, sleep, or body weight in Today to unlock gentle cross-pillar insights.')
+      notes.push('Log workouts, food, sleep, or body weight in Today to see simple, smart insights here.')
     }
     return notes
-  }, [unifiedRows, macroTargets.protein_g])
+  }, [unifiedRows, macroTargets.protein_g, maintenanceEstimate])
 
   const chartTheme = useMemo(() => {
     const isDark = theme === 'dark'
@@ -522,6 +599,60 @@ export const TrackPage = memo(function TrackPage({
         </div>
       </header>
 
+      {/* Simple "This Week" Snapshot across all 4 pillars */}
+      <section className="grid grid-cols-2 gap-2.5 sm:grid-cols-4" aria-label="This week summary">
+        <div className="surface-card p-3.5">
+          <span className="text-[10px] font-medium uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+            Workouts (7d)
+          </span>
+          <div className="tabular-nums mt-1 text-lg font-semibold">
+            {weeklyDigest.workouts}
+          </div>
+          <span className="tabular-nums text-[11px]" style={{ color: weeklyDigest.workoutsDiff > 0 ? 'var(--accent-emerald-text)' : 'var(--text-muted)' }}>
+            {weeklyDigest.workoutsDiff > 0
+              ? `↑ +${weeklyDigest.workoutsDiff} vs last wk`
+              : weeklyDigest.workoutsDiff < 0
+                ? `↓ ${weeklyDigest.workoutsDiff} vs last wk`
+                : '→ Same as last wk'}
+          </span>
+        </div>
+        <div className="surface-card p-3.5">
+          <span className="text-[10px] font-medium uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+            Weight Lifted
+          </span>
+          <div className="tabular-nums mt-1 text-lg font-semibold">
+            {weeklyDigest.vol > 0 ? `${weeklyDigest.vol.toLocaleString()} ${unit}` : '—'}
+          </div>
+          <span className="tabular-nums text-[11px]" style={{ color: (weeklyDigest.volDiffPct ?? 0) > 0 ? 'var(--accent-emerald-text)' : 'var(--text-muted)' }}>
+            {weeklyDigest.volDiffPct !== null
+              ? `${weeklyDigest.volDiffPct > 0 ? '↑ +' : weeklyDigest.volDiffPct < 0 ? '↓ ' : '→ '}${weeklyDigest.volDiffPct}% vs last wk`
+              : 'Last 7 days'}
+          </span>
+        </div>
+        <div className="surface-card p-3.5">
+          <span className="text-[10px] font-medium uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+            Avg Food
+          </span>
+          <div className="tabular-nums mt-1 text-lg font-semibold">
+            {weeklyDigest.avgCal !== null ? `${weeklyDigest.avgCal} kcal` : '—'}
+          </div>
+          <span className="tabular-nums text-[11px]" style={{ color: 'var(--text-muted)' }}>
+            {weeklyDigest.avgProt !== null ? `${weeklyDigest.avgProt}g protein / day` : 'No meals yet'}
+          </span>
+        </div>
+        <div className="surface-card p-3.5">
+          <span className="text-[10px] font-medium uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+            Avg Sleep
+          </span>
+          <div className="tabular-nums mt-1 text-lg font-semibold">
+            {weeklyDigest.avgSleep !== null ? `${weeklyDigest.avgSleep} hrs` : '—'}
+          </div>
+          <span className="tabular-nums text-[11px]" style={{ color: 'var(--text-muted)' }}>
+            {maintenanceEstimate ? `Maint. ~${maintenanceEstimate.calories} kcal` : 'Last 7 days'}
+          </span>
+        </div>
+      </section>
+
       {/* Gentle combined Insights strip */}
       <section
         className="surface-card flex items-start gap-3 p-4"
@@ -557,7 +688,7 @@ export const TrackPage = memo(function TrackPage({
                   Exercise Progression
                 </h2>
                 <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                  Hybrid e1RM with 3-session moving average.
+                  Estimated strength with a smooth trendline.
                 </p>
               </div>
               <select
@@ -624,10 +755,10 @@ export const TrackPage = memo(function TrackPage({
             <section className="surface-card cv-card pan-y-card p-4 sm:p-5">
               <h2 className="flex items-center gap-2 text-base font-semibold">
                 <Moon className="h-4 w-4" style={{ color: chartTheme.slate }} aria-hidden="true" />
-                Recovery vs. Strength
+                Rest vs. Strength
               </h2>
               <p className="mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
-                Recovery Index (%) overlaid with peak daily e1RM ({unit}).
+                How rested you are (%) alongside your estimated strength ({unit}).
               </p>
               <div className="mt-4 h-56 w-full" role="img" aria-label="Recovery vs strength overlay chart">
                 {sleepStrengthSeries.length === 0 ? (
@@ -640,8 +771,8 @@ export const TrackPage = memo(function TrackPage({
                       <YAxis yAxisId="rec" domain={[0, 100]} tick={chartTheme.tick} stroke={chartTheme.grid} />
                       <YAxis yAxisId="str" orientation="right" tick={chartTheme.tick} stroke={chartTheme.grid} />
                       <Tooltip contentStyle={chartTheme.tooltip} />
-                      <Bar yAxisId="rec" dataKey="recovery" name="Recovery (%)" fill={chartTheme.slate} fillOpacity={0.5} radius={[5, 5, 0, 0]} maxBarSize={24} isAnimationActive={false} />
-                      <Line yAxisId="str" type="monotone" dataKey="strength" name={`Best e1RM (${unit})`} stroke={chartTheme.emerald} strokeWidth={2.2} connectNulls dot={{ r: 3 }} isAnimationActive={false} />
+                      <Bar yAxisId="rec" dataKey="recovery" name="Rested (%)" fill={chartTheme.slate} fillOpacity={0.5} radius={[5, 5, 0, 0]} maxBarSize={24} isAnimationActive={false} />
+                      <Line yAxisId="str" type="monotone" dataKey="strength" name={`Est. Strength (${unit})`} stroke={chartTheme.emerald} strokeWidth={2.2} connectNulls dot={{ r: 3 }} isAnimationActive={false} />
                     </ComposedChart>
                   </ResponsiveContainer>
                 )}
@@ -651,12 +782,12 @@ export const TrackPage = memo(function TrackPage({
             <section className="surface-card cv-card pan-y-card p-4 sm:p-5">
               <h2 className="flex items-center gap-2 text-base font-semibold">
                 <Scale className="h-4 w-4" style={{ color: chartTheme.emerald }} aria-hidden="true" />
-                Body Weight &amp; BMI
+                Body Weight &amp; Trend
               </h2>
               <p className="mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
-                Smooth weight ({unit}) and calculated BMI trend.
+                Daily weigh-ins ({unit}) with a calm 7-day smooth average line.
               </p>
-              <div className="mt-4 h-56 w-full" role="img" aria-label="Body weight and BMI chart">
+              <div className="mt-4 h-56 w-full" role="img" aria-label="Body weight and 7-day smooth average chart">
                 {bodySeries.length === 0 ? (
                   <EmptyChartState text="Log body weight in Today to track your trend." />
                 ) : (
@@ -667,8 +798,9 @@ export const TrackPage = memo(function TrackPage({
                       <YAxis yAxisId="wt" domain={['dataMin - 1', 'dataMax + 1']} tick={chartTheme.tick} stroke={chartTheme.grid} />
                       <YAxis yAxisId="bmi" orientation="right" domain={['dataMin - 1', 'dataMax + 1']} tick={chartTheme.tick} stroke={chartTheme.grid} />
                       <Tooltip contentStyle={chartTheme.tooltip} />
-                      <Line yAxisId="wt" type="monotone" dataKey="weight" name={`Weight (${unit})`} stroke={chartTheme.emerald} strokeWidth={2.2} dot={{ r: 3 }} isAnimationActive={false} />
-                      <Line yAxisId="bmi" type="monotone" dataKey="bmi" name="BMI" stroke={chartTheme.slate} strokeWidth={1.8} strokeDasharray="4 3" connectNulls dot={{ r: 2.5 }} isAnimationActive={false} />
+                      <Line yAxisId="wt" type="monotone" dataKey="weight" name={`Daily Weight (${unit})`} stroke={chartTheme.slate} strokeWidth={1.6} dot={{ r: 2.5 }} isAnimationActive={false} />
+                      <Line yAxisId="wt" type="monotone" dataKey="smoothWeight" name={`7-Day Avg (${unit})`} stroke={chartTheme.emerald} strokeWidth={2.4} dot={false} isAnimationActive={false} />
+                      <Line yAxisId="bmi" type="monotone" dataKey="bmi" name="BMI" stroke={chartTheme.amber} strokeWidth={1.4} strokeDasharray="4 3" connectNulls dot={false} isAnimationActive={false} />
                     </ComposedChart>
                   </ResponsiveContainer>
                 )}
@@ -694,7 +826,7 @@ export const TrackPage = memo(function TrackPage({
                     <th className="px-4 py-3">Date</th>
                     <th className="px-3 py-3">Workout</th>
                     <th className="px-3 py-3">Diet (kcal / P)</th>
-                    <th className="px-3 py-3">Sleep / Rec</th>
+                    <th className="px-3 py-3">Sleep / Rest</th>
                     <th className="px-3 py-3">Weight / BMI</th>
                     <th className="px-4 py-3 text-right">Actions</th>
                   </tr>
@@ -818,27 +950,119 @@ export const TrackPage = memo(function TrackPage({
       >
         {inspectedRow && (
           <div className="space-y-4 text-xs">
-            {/* Workouts */}
+            {/* Workouts (tap any weight or reps to fix typos inline) */}
             {inspectedRow.sessions.length > 0 && (
-              <div className="space-y-2">
-                <p className="font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>Workouts</p>
+              <div className="space-y-2.5">
+                <p className="font-semibold uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+                  Workouts (tap weight or reps to edit)
+                </p>
                 {inspectedRow.sessions.map((s) => (
-                  <div key={s.id} className="flex items-center justify-between rounded-xl border p-3" style={{ borderColor: 'var(--border-subtle)' }}>
-                    <div>
-                      <p className="font-medium">{s.routine_name}</p>
-                      <p className="tabular-nums" style={{ color: 'var(--text-muted)' }}>
-                        {s.completed_sets} sets · {formatVolume(s.total_volume_kg, unit)} · {formatDurationShort(s.duration_seconds)}
-                      </p>
+                  <div key={s.id} className="space-y-2 rounded-xl border p-3" style={{ borderColor: 'var(--border-subtle)' }}>
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <p className="font-medium">{s.routine_name}</p>
+                        <p className="tabular-nums" style={{ color: 'var(--text-muted)' }}>
+                          {s.completed_sets} sets · {formatVolume(s.total_volume_kg, unit)} · {formatDurationShort(s.duration_seconds)}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void onDeleteSession(s.id)}
+                        className="btn-touch flex h-9 w-9 items-center justify-center rounded-lg"
+                        style={{ color: 'var(--text-muted)' }}
+                        aria-label={`Delete workout ${s.routine_name}`}
+                      >
+                        <Trash2 className="h-4 w-4" aria-hidden="true" />
+                      </button>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => void onDeleteSession(s.id)}
-                      className="btn-touch flex h-9 w-9 items-center justify-center rounded-lg"
-                      style={{ color: 'var(--accent-danger-text)' }}
-                      aria-label={`Delete workout ${s.routine_name}`}
-                    >
-                      <Trash2 className="h-4 w-4" aria-hidden="true" />
-                    </button>
+
+                    {(s.exercises ?? []).map((ex) => {
+                      const doneSets = (ex.sets ?? []).filter((st) => st.completed)
+                      if (doneSets.length === 0) return null
+                      return (
+                        <div key={ex.id} className="border-t pt-2" style={{ borderColor: 'var(--border-subtle)' }}>
+                          <p className="mb-1 text-[11px] font-medium" style={{ color: 'var(--text-secondary)' }}>
+                            {ex.exercise_name}
+                          </p>
+                          <div className="space-y-1">
+                            {doneSets.map((st: SetLog) => {
+                              const editWt = editingSet?.setId === st.id && editingSet.field === 'weight'
+                              const editReps = editingSet?.setId === st.id && editingSet.field === 'reps'
+                              const commit = async (field: 'weight' | 'reps') => {
+                                setEditingSet(null)
+                                const num = field === 'weight' ? parseFloat(editingVal) : parseInt(editingVal, 10)
+                                if (!Number.isFinite(num) || num < 0) return
+                                const nextWt = field === 'weight' ? toKg(num, unit) : st.weight_kg
+                                const nextReps = field === 'reps' ? num : st.reps
+                                if (Math.abs(nextWt - st.weight_kg) < 0.01 && nextReps === st.reps) return
+                                await onInlineEditSet(s.id, st.id, {
+                                  weight_kg: nextWt,
+                                  reps: nextReps,
+                                  rir: st.rir,
+                                })
+                              }
+                              return (
+                                <div key={st.id} className="tabular-nums flex items-center gap-2 text-[11px]">
+                                  <span className="w-8" style={{ color: 'var(--text-muted)' }}>#{st.set_number}</span>
+                                  {editWt ? (
+                                    <input
+                                      type="number"
+                                      inputMode="decimal"
+                                      step="0.5"
+                                      autoFocus
+                                      value={editingVal}
+                                      onChange={(e) => setEditingVal(e.target.value)}
+                                      onBlur={() => void commit('weight')}
+                                      onKeyDown={(e) => { if (e.key === 'Enter') void commit('weight') }}
+                                      className="h-8 w-20 rounded-lg border px-2 text-center font-semibold"
+                                      style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--accent-emerald-border)', color: 'var(--text-primary)' }}
+                                    />
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setEditingSet({ setId: st.id, field: 'weight' })
+                                        setEditingVal(String(fromKg(st.weight_kg, unit)))
+                                      }}
+                                      className="rounded-lg border px-2 py-1 font-medium hover:border-[var(--border-strong)]"
+                                      style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-input)' }}
+                                    >
+                                      {formatWeight(st.weight_kg, unit, true)}
+                                    </button>
+                                  )}
+                                  <span style={{ color: 'var(--text-muted)' }}>×</span>
+                                  {editReps ? (
+                                    <input
+                                      type="number"
+                                      inputMode="numeric"
+                                      autoFocus
+                                      value={editingVal}
+                                      onChange={(e) => setEditingVal(e.target.value)}
+                                      onBlur={() => void commit('reps')}
+                                      onKeyDown={(e) => { if (e.key === 'Enter') void commit('reps') }}
+                                      className="h-8 w-16 rounded-lg border px-2 text-center font-semibold"
+                                      style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--accent-emerald-border)', color: 'var(--text-primary)' }}
+                                    />
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setEditingSet({ setId: st.id, field: 'reps' })
+                                        setEditingVal(String(st.reps))
+                                      }}
+                                      className="rounded-lg border px-2 py-1 font-medium hover:border-[var(--border-strong)]"
+                                      style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-input)' }}
+                                    >
+                                      {st.reps} reps
+                                    </button>
+                                  )}
+                                </div>
+                              )
+                            })}
+                          </div>
+                        </div>
+                      )
+                    })}
                   </div>
                 ))}
               </div>

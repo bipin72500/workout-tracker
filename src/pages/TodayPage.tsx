@@ -121,14 +121,77 @@ export const TodayPage = memo(function TodayPage({
     [routines]
   )
 
+  const dayFoodTotals = useMemo(
+    () =>
+      dietLogsForDate.reduce(
+        (acc, l) => ({ calories: acc.calories + l.calories, protein: acc.protein + l.protein_g }),
+        { calories: 0, protein: 0 }
+      ),
+    [dietLogsForDate]
+  )
+
   return (
     <div className="space-y-5">
       <DateNavigator
         selectedDate={selectedDate}
         onSelectDate={onSelectDate}
         indicatorsByDate={indicatorsByDate}
-        weekLabel={`${trainingBlockName} · W${weekNum}`}
+        weekLabel={`${trainingBlockName} · Week ${weekNum}`}
       />
+
+      {/* Calm At-a-Glance 4-pillar strip */}
+      <section
+        className="grid grid-cols-2 gap-2 sm:grid-cols-4"
+        aria-label="Daily summary"
+      >
+        <div className="surface-card px-3.5 py-2.5">
+          <span className="block text-[10px] font-medium uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+            Workout
+          </span>
+          <span
+            className="tabular-nums mt-0.5 block truncate text-xs font-semibold"
+            style={{ color: sessionsForDate.length > 0 ? 'var(--accent-emerald-text)' : 'var(--text-secondary)' }}
+          >
+            {sessionsForDate.length > 0
+              ? `Done (${sessionsForDate.length})`
+              : activeDraft
+                ? 'In progress'
+                : 'Not logged'}
+          </span>
+        </div>
+        <div className="surface-card px-3.5 py-2.5">
+          <span className="block text-[10px] font-medium uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+            Food
+          </span>
+          <span className="tabular-nums mt-0.5 block truncate text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>
+            {dietLogsForDate.length > 0
+              ? `${Math.round(dayFoodTotals.calories)} kcal · ${Math.round(dayFoodTotals.protein)}g P`
+              : 'Not logged'}
+          </span>
+        </div>
+        <div className="surface-card px-3.5 py-2.5">
+          <span className="block text-[10px] font-medium uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+            Sleep
+          </span>
+          <span className="tabular-nums mt-0.5 block truncate text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>
+            {sleepLogForDate?.sleep_hours != null
+              ? `${sleepLogForDate.sleep_hours} hrs`
+              : sleepLogForDate
+                ? 'Logged'
+                : 'Not logged'}
+          </span>
+        </div>
+        <div className="surface-card px-3.5 py-2.5">
+          <span className="block text-[10px] font-medium uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+            Weight
+          </span>
+          <span className="tabular-nums mt-0.5 block truncate text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>
+            {bodyMetricForDate
+              ? `${Math.round(bodyMetricForDate.weight_kg * (unit === 'lbs' ? 2.20462 : 1) * 10) / 10} ${unit}`
+              : 'Not logged'}
+          </span>
+        </div>
+      </section>
 
       {/* Pillar 1: Date-Bound Workout Card */}
       <section className="surface-card cv-card pan-y-card p-4 sm:p-5" aria-label="Workout pillar">
