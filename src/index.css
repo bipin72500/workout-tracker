@@ -144,7 +144,7 @@
   min-height: 44px;
 }
 
-/* Clean native mobile scrolling (no content-visibility thrash or sticky GPU overlaps) */
+/* 60fps mobile scrolling utilities (content-visibility applied only to list cards/rows, never Recharts containers) */
 .scroll-touch {
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-y: contain;
@@ -155,22 +155,27 @@
   overscroll-behavior-x: contain;
 }
 
-.gpu-sticky {
-  backface-visibility: hidden;
-}
-
 .pan-y-card {
   min-width: 0;
+  touch-action: pan-y;
 }
 
-.drag-handle {
-  touch-action: none;
+.cv-card {
+  min-width: 0;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 220px;
 }
 
-.cv-card,
-.cv-history-card,
+.cv-history-card {
+  min-width: 0;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 180px;
+}
+
 .cv-row {
   min-width: 0;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 52px;
 }
 
 /* Subtle GPU-composited micro-animations (transform & opacity only) */
