@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ironlog-shell-v2'
+const CACHE_NAME = 'ironlog-shell-v3'
 const SHELL_ASSETS = [
   '/',
   '/index.html',
@@ -14,22 +14,24 @@ const SUPABASE_PATH_PREFIXES = ['/auth/', '/rest/', '/storage/', '/realtime/', '
 
 function isBypassRequest(request, url) {
   if (request.method !== 'GET') return true
-  // Never intercept cross-origin requests (Supabase API, auth, Google Fonts CDN, etc.)
   if (url.origin !== self.location.origin) return true
-  // Never cache the service worker script itself
   if (url.pathname === '/sw.js') return true
-  // Extra guard in case Supabase is ever reverse-proxied on the same origin
   if (SUPABASE_PATH_PREFIXES.some((prefix) => url.pathname.startsWith(prefix))) return true
   return false
 }
 
+// Install cleanly WITHOUT forced skipWaiting so active tabs don't break lazy chunks.
+// The app shows a calm "Update available — Refresh" banner that posts SKIP_WAITING.
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches
-      .open(CACHE_NAME)
-      .then((cache) => cache.addAll(SHELL_ASSETS))
-      .then(() => self.skipWaiting())
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(SHELL_ASSETS))
   )
+})
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting()
+  }
 })
 
 self.addEventListener('activate', (event) => {
@@ -53,7 +55,6 @@ self.addEventListener('fetch', (event) => {
 
   if (isBypassRequest(request, url)) return
 
-  // Network-first for HTML navigations & manifest so updates arrive cleanly while working offline
   if (request.mode === 'navigate' || url.pathname === '/manifest.json') {
     event.respondWith(
       fetch(request)
@@ -78,7 +79,6 @@ self.addEventListener('fetch', (event) => {
     return
   }
 
-  // Cache-first for same-origin static shell assets (hashed JS/CSS bundles and icons)
   event.respondWith(
     caches.match(request).then((cached) => {
       if (cached) return cached

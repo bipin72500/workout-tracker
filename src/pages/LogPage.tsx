@@ -1,10 +1,22 @@
-import { memo, useMemo, useRef, useState } from 'react'
-import { Check, Plus, Trash2, X } from 'lucide-react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { Check, Plus, RotateCcw, Trash2, X } from 'lucide-react'
 import { ExerciseSelectModal } from '../components/ExerciseSelectModal'
 import { useToast } from '../contexts/ToastContext'
+import { BUILTIN_EXERCISES } from '../data/exercises'
 import { formatDateDisplay, getLocalDateKey } from '../lib/dateUtils'
+import {
+  clearLocalDraft,
+  hasDraftValues,
+  listLocalDraftsForUser,
+  loadLocalDraft,
+  saveLocalDraft,
+  type DraftExerciseBlock,
+  type DraftSetRow,
+  type SavedLocalDraft,
+} from '../lib/draftStorage'
 import { computeWeekNumber, getLastBestSet, isSetPersonalBest } from '../lib/math'
 import {
+  canonicalizeExerciseName,
   detectOutliers,
   filterAndRenumberSets,
   shouldAllowAction,
@@ -13,19 +25,8 @@ import {
 import { formatWeight, toKg } from '../lib/units'
 import type { UnitPref, WorkoutDay, WorkoutSession } from '../types/database'
 
-interface DraftSetRow {
-  id: string
-  weight: string // blank string by default — STRICT ZERO AUTO-FILL
-  reps: string   // blank string by default — STRICT ZERO AUTO-FILL
-}
-
-interface DraftExerciseBlock {
-  id: string
-  exercise_name: string
-  sets: DraftSetRow[]
-}
-
 interface LogPageProps {
+  userId: string
   days: WorkoutDay[]
   sessions: WorkoutSession[]
   unit: UnitPref
@@ -34,9 +35,10 @@ interface LogPageProps {
     day_name: string
     week_number: number
     sets: Array<{ exercise_name: string; set_number: number; weight: number; reps: number }>
-  }) => Promise<void>
+  }) => Promise<'synced' | 'queued' | 'failed'>
   onGoToSplit: () => void
   onSaved: () => void
+  onDraftCountChange?: (count: number) => void
 }
 
 function makeBlankSet(): DraftSetRow {
@@ -48,12 +50,14 @@ function makeBlankSet(): DraftSetRow {
 }
 
 export const LogPage = memo(function LogPage({
+  userId,
   days,
   sessions,
   unit,
   onSaveSession,
   onGoToSplit,
   onSaved,
+  onDraftCountChange,
 }: LogPageProps) {
   const { showToast } = useToast()
 
@@ -63,12 +67,27 @@ export const LogPage = memo(function LogPage({
   const [pickerOpen, setPickerOpen] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
   const [outliers, setOutliers] = useState<OutlierWarning[]>([])
+  const [draftSavedHint, setDraftSavedHint] = useState(false)
+  const [savedDrafts, setSavedDrafts] = useState<SavedLocalDraft[]>(() =>
+    listLocalDraftsForUser(userId)
+  )
   const lastSaveRef = useRef(0)
 
   const weekNumber = useMemo(
     () => computeWeekNumber(logDate, sessions),
     [logDate, sessions]
   )
+
+  const knownCanonicalNames = useMemo(() => {
+    const names = new Set<string>(BUILTIN_EXERCISES.map((e) => e.name))
+    for (const d of days) {
+      for (const ex of d.exercises) names.add(ex)
+    }
+    for (const s of sessions) {
+      for (const st of s.sets ?? []) names.add(st.exercise_name)
+    }
+    return [...names]
+  }, [days, sessions])
 
   const knownCustomNames = useMemo(() => {
     const names = new Set<string>()
@@ -81,27 +100,76 @@ export const LogPage = memo(function LogPage({
     return [...names]
   }, [days, sessions])
 
+  // Notify parent when draft count changes
+  useEffect(() => {
+    onDraftCountChange?.(savedDrafts.length)
+  }, [savedDrafts.length, onDraftCountChange])
+
+  // Debounced localStorage draft auto-save (zero Supabase writes per keystroke!)
+  useEffect(() => {
+    if (!selectedDayName || blocks.length === 0) {
+      setDraftSavedHint(false)
+      return
+    }
+    const timer = window.setTimeout(() => {
+      saveLocalDraft(userId, logDate, selectedDayName, blocks)
+      const list = listLocalDraftsForUser(userId)
+      setSavedDrafts(list)
+      setDraftSavedHint(hasDraftValues(blocks))
+    }, 250)
+    return () => window.clearTimeout(timer)
+  }, [userId, logDate, selectedDayName, blocks])
+
   const loadDay = (day: WorkoutDay) => {
     setSelectedDayName(day.day_name)
     setOutliers([])
+
+    // Restore an unsaved typed draft for this exact user + date + day if present
+    const existingDraft = loadLocalDraft(userId, logDate, day.day_name)
+    if (existingDraft && hasDraftValues(existingDraft.blocks)) {
+      setBlocks(existingDraft.blocks)
+      showToast('Resumed unsaved draft', 'info', 1800)
+      return
+    }
+
+    // STRICT ZERO AUTO-FILL: blank rows ready for post-workout entry
     setBlocks(
       day.exercises.map((name, idx) => ({
         id: `ex_${day.id}_${idx}_${Date.now()}`,
-        exercise_name: name,
-        // STRICT ZERO AUTO-FILL: 3 blank rows ready for post-workout entry
+        exercise_name: canonicalizeExerciseName(name, knownCanonicalNames),
         sets: [makeBlankSet(), makeBlankSet(), makeBlankSet()],
       }))
     )
   }
 
+  const resumeDraft = (draft: SavedLocalDraft) => {
+    setLogDate(draft.log_date)
+    setSelectedDayName(draft.day_name)
+    setBlocks(draft.blocks)
+    setOutliers([])
+    showToast('Resumed unsaved draft', 'info', 1800)
+  }
+
+  const discardCurrentDraft = () => {
+    if (selectedDayName) {
+      clearLocalDraft(userId, logDate, selectedDayName)
+    }
+    setBlocks([])
+    setSelectedDayName('')
+    setOutliers([])
+    setDraftSavedHint(false)
+    setSavedDrafts(listLocalDraftsForUser(userId))
+  }
+
   const addExerciseBlock = (name: string) => {
+    const canonical = canonicalizeExerciseName(name, knownCanonicalNames)
     if (!selectedDayName) setSelectedDayName('Workout')
     setOutliers([])
     setBlocks((prev) => [
       ...prev,
       {
         id: `ex_extra_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        exercise_name: name,
+        exercise_name: canonical,
         sets: [makeBlankSet(), makeBlankSet()],
       },
     ])
@@ -149,13 +217,13 @@ export const LogPage = memo(function LogPage({
   const filledSets = useMemo(() => {
     const rawRows = blocks.flatMap((b) =>
       b.sets.map((st) => ({
-        exercise_name: b.exercise_name,
+        exercise_name: canonicalizeExerciseName(b.exercise_name, knownCanonicalNames),
         weightRaw: st.weight,
         repsRaw: st.reps,
       }))
     )
     return filterAndRenumberSets(rawRows, (val) => toKg(val, unit))
-  }, [blocks, unit])
+  }, [blocks, unit, knownCanonicalNames])
 
   const commitSave = async (skipOutlierCheck: boolean) => {
     if (isSaving || !shouldAllowAction(lastSaveRef, 300)) return
@@ -180,22 +248,32 @@ export const LogPage = memo(function LogPage({
         isSetPersonalBest(sessions, st.exercise_name, st.weight, st.reps)
       ).length
 
-      await onSaveSession({
+      const outcome = await onSaveSession({
         log_date: logDate,
         day_name: dayLabel,
         week_number: weekNumber,
         sets: filledSets,
       })
 
+      clearLocalDraft(userId, logDate, dayLabel)
+      setSavedDrafts(listLocalDraftsForUser(userId))
       setBlocks([])
       setSelectedDayName('')
-      showToast(
-        prCount > 0
-          ? `Saved · ${prCount} new best${prCount > 1 ? 's' : ''}`
-          : `Saved (${filledSets.length} sets)`,
-        prCount > 0 ? 'pr' : 'success',
-        2600
-      )
+      setDraftSavedHint(false)
+
+      if (outcome === 'queued') {
+        showToast('Saved offline — will sync automatically.', 'info', 3000)
+      } else if (outcome === 'failed') {
+        showToast('Saved locally — tap pending badge to review.', 'warning', 3600)
+      } else {
+        showToast(
+          prCount > 0
+            ? `Saved · ${prCount} new best${prCount > 1 ? 's' : ''}`
+            : `Saved (${filledSets.length} sets)`,
+          prCount > 0 ? 'pr' : 'success',
+          2600
+        )
+      }
       onSaved()
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Could not save workout.', 'error')
@@ -245,93 +323,148 @@ export const LogPage = memo(function LogPage({
 
       {/* Pick a saved Workout Day */}
       {blocks.length === 0 ? (
-        <section className="space-y-3" aria-label="Choose workout day">
-          <div className="flex items-center justify-between">
-            <h2 className="text-xs font-medium uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
-              Choose a Day from Your Split
-            </h2>
-            <button
-              type="button"
-              onClick={onGoToSplit}
-              className="text-xs font-medium"
-              style={{ color: 'var(--accent-emerald-text)' }}
-            >
-              Edit Split
-            </button>
-          </div>
+        <section className="space-y-4" aria-label="Choose workout day">
+          {/* Quiet Resume Unsaved Drafts section (only shown if user left typed inputs unsaved) */}
+          {savedDrafts.length > 0 && (
+            <div className="space-y-2">
+              <h2 className="text-xs font-medium uppercase tracking-wider" style={{ color: 'var(--accent-emerald-text)' }}>
+                Unsaved Drafts
+              </h2>
+              <div className="space-y-2">
+                {savedDrafts.slice(0, 3).map((draft) => {
+                  const enteredCount = draft.blocks.reduce(
+                    (sum, b) =>
+                      sum + b.sets.filter((st) => st.weight.trim() !== '' || st.reps.trim() !== '').length,
+                    0
+                  )
+                  return (
+                    <div
+                      key={`${draft.log_date}_${draft.day_name}`}
+                      className="surface-card flex items-center justify-between gap-3 px-4 py-3"
+                      style={{ borderColor: 'var(--accent-emerald-border)' }}
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold">{draft.day_name}</p>
+                        <p className="tabular-nums text-xs" style={{ color: 'var(--text-muted)' }}>
+                          {formatDateDisplay(draft.log_date)} · {enteredCount} set{enteredCount === 1 ? '' : 's'} drafted
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            clearLocalDraft(userId, draft.log_date, draft.day_name)
+                            setSavedDrafts(listLocalDraftsForUser(userId))
+                          }}
+                          className="flex h-10 w-10 items-center justify-center rounded-xl border transition active:scale-[0.98]"
+                          style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}
+                          aria-label={`Discard draft for ${draft.day_name}`}
+                        >
+                          <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => resumeDraft(draft)}
+                          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl px-3 text-xs font-semibold text-white transition active:scale-[0.98]"
+                          style={{ backgroundColor: 'var(--accent-emerald)' }}
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Resume</span>
+                        </button>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          )}
 
-          {days.length === 0 ? (
-            <div className="surface-card space-y-3 p-8 text-center">
-              <p className="text-sm font-medium">Set up your split first</p>
-              <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                Save your workout days (like Push, Pull, Legs) once, then log in seconds every day.
-              </p>
-              <div className="flex flex-col justify-center gap-2 pt-1 sm:flex-row">
-                <button
-                  type="button"
-                  onClick={onGoToSplit}
-                  className="min-h-[44px] rounded-xl px-5 text-sm font-semibold text-white"
-                  style={{ backgroundColor: 'var(--accent-emerald)' }}
-                >
-                  Create My Split
-                </button>
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="text-xs font-medium uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
+                Choose a Day from Your Split
+              </h2>
+              <button
+                type="button"
+                onClick={onGoToSplit}
+                className="text-xs font-medium"
+                style={{ color: 'var(--accent-emerald-text)' }}
+              >
+                Edit Split
+              </button>
+            </div>
+
+            {days.length === 0 ? (
+              <div className="surface-card space-y-3 p-8 text-center">
+                <p className="text-sm font-medium">Set up your split first</p>
+                <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                  Save your workout days (like Push, Pull, Legs) once, then log in seconds every day.
+                </p>
+                <div className="flex flex-col justify-center gap-2 pt-1 sm:flex-row">
+                  <button
+                    type="button"
+                    onClick={onGoToSplit}
+                    className="min-h-[44px] rounded-xl px-5 text-sm font-semibold text-white transition active:scale-[0.98]"
+                    style={{ backgroundColor: 'var(--accent-emerald)' }}
+                  >
+                    Create My Split
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPickerOpen(true)}
+                    className="min-h-[44px] rounded-xl border px-5 text-sm font-medium transition active:scale-[0.98]"
+                    style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+                  >
+                    Log Single Exercise
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="grid gap-3 sm:grid-cols-2">
+                {days.map((day) => (
+                  <button
+                    key={day.id}
+                    type="button"
+                    onClick={() => loadDay(day)}
+                    className="surface-card pan-y-card flex min-h-[76px] flex-col items-start justify-center p-4 text-left transition active:scale-[0.98] hover:border-[var(--border-strong)]"
+                  >
+                    <span className="text-base font-semibold tracking-tight">{day.day_name}</span>
+                    <span className="mt-1 line-clamp-1 text-xs" style={{ color: 'var(--text-muted)' }}>
+                      {day.exercises.length > 0 ? day.exercises.join(' · ') : 'No exercises yet'}
+                    </span>
+                  </button>
+                ))}
                 <button
                   type="button"
                   onClick={() => setPickerOpen(true)}
-                  className="min-h-[44px] rounded-xl border px-5 text-sm font-medium"
-                  style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+                  className="flex min-h-[76px] items-center justify-center gap-2 rounded-2xl border border-dashed p-4 text-sm font-medium transition active:scale-[0.98] hover:border-[var(--border-strong)]"
+                  style={{ borderColor: 'var(--border-strong)', color: 'var(--text-secondary)' }}
                 >
-                  Log Single Exercise
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  <span>Quick Single Exercise</span>
                 </button>
               </div>
-            </div>
-          ) : (
-            <div className="grid gap-3 sm:grid-cols-2">
-              {days.map((day) => (
-                <button
-                  key={day.id}
-                  type="button"
-                  onClick={() => loadDay(day)}
-                  className="surface-card pan-y-card flex min-h-[76px] flex-col items-start justify-center p-4 text-left transition-colors hover:border-[var(--border-strong)]"
-                >
-                  <span className="text-base font-semibold tracking-tight">{day.day_name}</span>
-                  <span className="mt-1 line-clamp-1 text-xs" style={{ color: 'var(--text-muted)' }}>
-                    {day.exercises.length > 0 ? day.exercises.join(' · ') : 'No exercises yet'}
-                  </span>
-                </button>
-              ))}
-              <button
-                type="button"
-                onClick={() => setPickerOpen(true)}
-                className="flex min-h-[76px] items-center justify-center gap-2 rounded-2xl border border-dashed p-4 text-sm font-medium transition-colors hover:border-[var(--border-strong)]"
-                style={{ borderColor: 'var(--border-strong)', color: 'var(--text-secondary)' }}
-              >
-                <Plus className="h-4 w-4" aria-hidden="true" />
-                <span>Quick Single Exercise</span>
-              </button>
-            </div>
-          )}
+            )}
+          </div>
         </section>
       ) : (
-        /* Active Post-Workout Form (Zero Auto-Fill) */
+        /* Active Post-Workout Form (Zero Auto-Fill, Local Draft Auto-Saved) */
         <div className="space-y-4">
           <div className="surface-card flex flex-wrap items-center justify-between gap-2 px-4 py-3">
             <div className="min-w-0">
               <p className="truncate text-base font-semibold">{selectedDayName}</p>
               <p className="tabular-nums text-xs" style={{ color: 'var(--text-muted)' }}>
                 {filledSets.length} set{filledSets.length === 1 ? '' : 's'} entered
+                {draftSavedHint ? ' · Draft saved locally' : ''}
               </p>
             </div>
             <button
               type="button"
-              onClick={() => {
-                setBlocks([])
-                setSelectedDayName('')
-              }}
-              className="min-h-[40px] rounded-xl border px-3 text-xs font-medium"
+              onClick={discardCurrentDraft}
+              className="min-h-[40px] rounded-xl border px-3 text-xs font-medium transition active:scale-[0.98]"
               style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-muted)' }}
             >
-              Change Day
+              Discard
             </button>
           </div>
 
@@ -353,7 +486,7 @@ export const LogPage = memo(function LogPage({
                   <button
                     type="button"
                     onClick={() => removeExerciseBlock(block.id)}
-                    className="btn-touch flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
+                    className="btn-touch flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition active:scale-[0.98]"
                     style={{ color: 'var(--text-muted)' }}
                     aria-label={`Remove ${block.exercise_name}`}
                   >
@@ -424,7 +557,7 @@ export const LogPage = memo(function LogPage({
                         type="button"
                         disabled={block.sets.length <= 1}
                         onClick={() => removeSetRow(block.id, st.id)}
-                        className="flex h-11 w-9 items-center justify-center rounded-xl disabled:opacity-25"
+                        className="flex h-11 w-9 items-center justify-center rounded-xl transition active:scale-[0.98] disabled:opacity-25"
                         style={{ color: 'var(--text-muted)' }}
                         aria-label={`Remove set ${idx + 1}`}
                       >
@@ -437,7 +570,7 @@ export const LogPage = memo(function LogPage({
                 <button
                   type="button"
                   onClick={() => addSetRow(block.id)}
-                  className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-dashed text-xs font-medium"
+                  className="flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-dashed text-xs font-medium transition active:scale-[0.98]"
                   style={{ borderColor: 'var(--border-strong)', color: 'var(--text-secondary)' }}
                 >
                   <Plus className="h-3.5 w-3.5" aria-hidden="true" />

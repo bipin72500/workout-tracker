@@ -89,9 +89,10 @@ export interface WorkoutSet {
   user_id: string
   exercise_name: string
   set_number: number
-  weight: number // canonical kg
+  weight: number // canonical kg (numeric 8,3)
   reps: number
   created_at: string
+  updated_at?: string
 }
 
 export interface WorkoutSession {
@@ -101,5 +102,71 @@ export interface WorkoutSession {
   day_name: string
   week_number: number
   created_at: string
+  updated_at?: string
   sets?: WorkoutSet[]
+  syncState?: 'synced' | 'pending' | 'failed'
 }
+
+export interface SaveSessionAtomicPayload {
+  id: string
+  log_date: string
+  day_name: string
+  week_number: number
+  created_at: string
+  sets: Array<{
+    id: string
+    exercise_name: string
+    set_number: number
+    weight: number
+    reps: number
+  }>
+}
+
+interface QueuedMutationBase {
+  id: string
+  user_id: string
+  created_at: string
+  attempts: number
+  next_retry_at: number
+  status: 'pending' | 'failed'
+  last_error?: string
+}
+
+export type QueuedMutation =
+  | (QueuedMutationBase & {
+      kind: 'save_session'
+      payload: SaveSessionAtomicPayload
+    })
+  | (QueuedMutationBase & {
+      kind: 'update_set'
+      payload: {
+        set_id: string
+        session_id: string
+        weight?: number
+        reps?: number
+      }
+    })
+  | (QueuedMutationBase & {
+      kind: 'add_set'
+      payload: {
+        id: string
+        session_id: string
+        exercise_name: string
+        set_number: number
+        weight: number
+        reps: number
+      }
+    })
+  | (QueuedMutationBase & {
+      kind: 'delete_set'
+      payload: {
+        set_id: string
+        session_id: string
+      }
+    })
+  | (QueuedMutationBase & {
+      kind: 'delete_session'
+      payload: {
+        session_id: string
+      }
+    })

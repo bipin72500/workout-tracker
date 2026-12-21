@@ -1,5 +1,5 @@
 import { supabase } from '../lib/supabase'
-import type { WorkoutDay, WorkoutSession, WorkoutSet } from '../types/database'
+import type { SaveSessionAtomicPayload, WorkoutDay, WorkoutSession, WorkoutSet } from '../types/database'
 
 function requireClient() {
   if (!supabase) {
@@ -113,60 +113,47 @@ export async function fetchSessionsWithSets(userId: string): Promise<WorkoutSess
   return ((sessData ?? []) as WorkoutSession[]).map((s) => ({
     ...s,
     week_number: Number(s.week_number),
+    syncState: 'synced',
     sets: (setsBySession.get(s.id) ?? []).sort((a, b) => a.set_number - b.set_number),
   }))
 }
 
-export async function saveWorkoutSession(
-  userId: string,
-  input: {
-    log_date: string
-    day_name: string
-    week_number: number
-    sets: Array<{ exercise_name: string; set_number: number; weight: number; reps: number }>
-  }
+/**
+ * Atomic, idempotent single-transaction session + sets upsert via SECURITY INVOKER RPC.
+ * Client-generated UUIDs ensure retries never create orphan or duplicate sessions.
+ */
+export async function saveWorkoutSessionAtomic(
+  payload: SaveSessionAtomicPayload
 ): Promise<WorkoutSession> {
   const client = requireClient()
-
-  const { data: sessionRow, error: sErr } = await client
-    .from('workout_sessions')
-    .insert({
-      user_id: userId,
-      log_date: input.log_date,
-      day_name: input.day_name.trim(),
-      week_number: input.week_number,
-    })
-    .select('*')
-    .single()
-  if (sErr) throw sErr
-
-  const sessionId = sessionRow.id as string
-  let savedSets: WorkoutSet[] = []
-
-  if (input.sets.length > 0) {
-    const rows = input.sets.map((st) => ({
-      session_id: sessionId,
-      user_id: userId,
+  const { data, error } = await client.rpc('save_workout_session_atomic', {
+    p_session_id: payload.id,
+    p_log_date: payload.log_date,
+    p_day_name: payload.day_name.trim(),
+    p_week_number: payload.week_number,
+    p_sets: payload.sets.map((st) => ({
+      id: st.id,
       exercise_name: st.exercise_name.trim(),
       set_number: st.set_number,
       weight: st.weight,
       reps: st.reps,
-    }))
-    const { data: insertedSets, error: stErr } = await client
-      .from('workout_sets')
-      .upsert(rows, { onConflict: 'session_id,exercise_name,set_number' })
-      .select('*')
-    if (stErr) throw stErr
-    savedSets = ((insertedSets ?? []) as WorkoutSet[]).map((r) => ({
-      ...r,
-      weight: Number(r.weight),
-      reps: Number(r.reps),
-    }))
-  }
+    })),
+  })
+  if (error) throw error
 
+  const res = data as { session: WorkoutSession; sets: WorkoutSet[] }
   return {
-    ...(sessionRow as WorkoutSession),
-    sets: savedSets,
+    ...res.session,
+    week_number: Number(res.session.week_number),
+    syncState: 'synced',
+    sets: (res.sets ?? [])
+      .map((r) => ({
+        ...r,
+        weight: Number(r.weight),
+        reps: Number(r.reps),
+        set_number: Number(r.set_number),
+      }))
+      .sort((a, b) => a.set_number - b.set_number),
   }
 }
 
@@ -198,6 +185,7 @@ export async function updateWorkoutSet(
 export async function addWorkoutSetToSession(
   userId: string,
   input: {
+    id?: string
     session_id: string
     exercise_name: string
     set_number: number
@@ -206,19 +194,18 @@ export async function addWorkoutSetToSession(
   }
 ): Promise<WorkoutSet> {
   const client = requireClient()
+  const row = {
+    ...(input.id ? { id: input.id } : {}),
+    user_id: userId,
+    session_id: input.session_id,
+    exercise_name: input.exercise_name.trim(),
+    set_number: input.set_number,
+    weight: input.weight,
+    reps: input.reps,
+  }
   const { data, error } = await client
     .from('workout_sets')
-    .upsert(
-      {
-        user_id: userId,
-        session_id: input.session_id,
-        exercise_name: input.exercise_name.trim(),
-        set_number: input.set_number,
-        weight: input.weight,
-        reps: input.reps,
-      },
-      { onConflict: 'session_id,exercise_name,set_number' }
-    )
+    .upsert(row, { onConflict: input.id ? 'id' : 'session_id,exercise_name,set_number' })
     .select('*')
     .single()
   if (error) throw error

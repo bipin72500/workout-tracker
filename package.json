@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
+    "test": "rolldown tests/core.test.ts --platform node --format esm --file /tmp/ironlog.core.test.mjs && node --test /tmp/ironlog.core.test.mjs && rm -f /tmp/ironlog.core.test.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

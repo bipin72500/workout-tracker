@@ -1,33 +1,37 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AuthScreen } from './components/AuthScreen'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { Layout } from './components/Layout'
 import { SetupScreen } from './components/SetupScreen'
+import { SwUpdateBanner } from './components/SwUpdateBanner'
+import { SyncQueueModal } from './components/SyncQueueModal'
 import { PageSkeleton } from './components/ui/Skeleton'
 import { AuthProvider, useAuth } from './contexts/AuthContext'
 import { ThemeProvider } from './contexts/ThemeContext'
 import { ToastProvider, useToast } from './contexts/ToastContext'
+import { useOfflineSync } from './hooks/useOfflineSync'
+import { listLocalDraftsForUser } from './lib/draftStorage'
+import {
+  buildBackupJson,
+  buildSessionsCsv,
+  makeBackupFilename,
+  triggerFileDownload,
+} from './lib/exportBackup'
+import { isSetUnchanged } from './lib/smartFilter'
 import { isSupabaseConfigured } from './lib/supabase'
+import { applyQueuedMutationsToSessions, createClientId } from './lib/syncQueue'
 import { HistoryPage } from './pages/HistoryPage'
 import { LogPage } from './pages/LogPage'
 import { ProgressPage } from './pages/ProgressPage'
 import { SplitPage } from './pages/SplitPage'
 import {
-  addWorkoutSetToSession,
   createWorkoutDay,
   deleteWorkoutDay,
-  deleteWorkoutSession,
-  deleteWorkoutSet,
   fetchSessionsWithSets,
   fetchWorkoutDays,
-  restoreWorkoutSession,
-  restoreWorkoutSet,
-  saveWorkoutSession,
   updateWorkoutDay,
-  updateWorkoutSet,
 } from './services/logbookApi'
-import { isSetUnchanged } from './lib/smartFilter'
-import type { NavTab, UnitPref, WorkoutDay, WorkoutSession } from './types/database'
+import type { NavTab, UnitPref, WorkoutDay, WorkoutSession, WorkoutSet } from './types/database'
 
 function readUnitPref(userId: string): UnitPref {
   try {
@@ -39,6 +43,12 @@ function readUnitPref(userId: string): UnitPref {
   return 'kg'
 }
 
+function sortSessions(list: WorkoutSession[]): WorkoutSession[] {
+  return [...list].sort(
+    (a, b) => b.log_date.localeCompare(a.log_date) || b.created_at.localeCompare(a.created_at)
+  )
+}
+
 function LogbookApp({ userId, userEmail }: { userId: string; userEmail: string | null }) {
   const { signOut } = useAuth()
   const { showToast } = useToast()
@@ -47,9 +57,13 @@ function LogbookApp({ userId, userEmail }: { userId: string; userEmail: string |
   const [logView, setLogView] = useState<'log' | 'history'>('log')
   const [unit, setUnit] = useState<UnitPref>(() => readUnitPref(userId))
   const [days, setDays] = useState<WorkoutDay[]>([])
-  const [sessions, setSessions] = useState<WorkoutSession[]>([])
+  const [serverSessions, setServerSessions] = useState<WorkoutSession[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  const [syncModalOpen, setSyncModalOpen] = useState(false)
+  const [unsavedDraftCount, setUnsavedDraftCount] = useState(
+    () => listLocalDraftsForUser(userId).length
+  )
 
   const refresh = useCallback(async () => {
     setError(null)
@@ -59,21 +73,42 @@ function LogbookApp({ userId, userEmail }: { userId: string; userEmail: string |
         fetchSessionsWithSets(userId),
       ])
       setDays(d)
-      setSessions(s)
+      setServerSessions(s)
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Could not load your logbook. Verify supabase/schema.sql has been run.'
-      )
+      // If offline with cached/queued workouts, keep UI usable quietly
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        setError(null)
+      } else {
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Could not load your logbook. Verify supabase/schema.sql has been run.'
+        )
+      }
     } finally {
       setLoading(false)
     }
   }, [userId])
 
+  const sync = useOfflineSync({
+    userId,
+    onSynced: () => {
+      void refresh()
+    },
+    onPermanentError: (_m, message) => {
+      showToast(`Sync needs attention: ${message}`, 'warning', 4500)
+    },
+  })
+
   useEffect(() => {
     void refresh()
   }, [refresh])
+
+  // Merged projection: server snapshot + user-scoped offline queue overlay
+  const sessions = useMemo(
+    () => applyQueuedMutationsToSessions(serverSessions, sync.queue),
+    [serverSessions, sync.queue]
+  )
 
   const handleToggleUnit = () => {
     setUnit((prev) => {
@@ -92,10 +127,36 @@ function LogbookApp({ userId, userEmail }: { userId: string; userEmail: string |
     try {
       await signOut()
       setDays([])
-      setSessions([])
+      setServerSessions([])
       showToast('Signed out', 'info', 1600)
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Could not sign out.', 'error')
+    }
+  }
+
+  const handleExportJson = () => {
+    const drafts = listLocalDraftsForUser(userId)
+    const backup = buildBackupJson(days, sessions, unit, drafts)
+    triggerFileDownload(
+      makeBackupFilename('json'),
+      JSON.stringify(backup, null, 2),
+      'application/json'
+    )
+    showToast(`Exported ${sessions.length} session${sessions.length === 1 ? '' : 's'} (JSON)`, 'success', 2000)
+  }
+
+  const handleExportCsv = () => {
+    const csv = buildSessionsCsv(sessions)
+    triggerFileDownload(makeBackupFilename('csv'), csv, 'text/csv;charset=utf-8')
+    showToast(`Exported ${sessions.length} session${sessions.length === 1 ? '' : 's'} (CSV)`, 'success', 2000)
+  }
+
+  const handleSyncNow = async () => {
+    const res = await sync.flushQueue({ forceFailed: true })
+    if (res.synced > 0) {
+      showToast(`Synced ${res.synced} item${res.synced === 1 ? '' : 's'}`, 'success', 2000)
+    } else if (!sync.isOnline) {
+      showToast('Still offline — will sync when connected.', 'info', 2200)
     }
   }
 
@@ -107,6 +168,16 @@ function LogbookApp({ userId, userEmail }: { userId: string; userEmail: string |
       onToggleUnit={handleToggleUnit}
       userEmail={userEmail}
       onSignOut={() => void handleSignOut()}
+      isOnline={sync.isOnline}
+      isSyncing={sync.isSyncing}
+      pendingCount={sync.pendingCount}
+      failedCount={sync.failedCount}
+      unsavedDraftCount={unsavedDraftCount}
+      onOpenSyncQueue={() => setSyncModalOpen(true)}
+      onSyncNow={handleSyncNow}
+      onExportJson={handleExportJson}
+      onExportCsv={handleExportCsv}
+      hasSessions={sessions.length > 0}
     >
       {error && (
         <div
@@ -188,18 +259,59 @@ function LogbookApp({ userId, userEmail }: { userId: string; userEmail: string |
               {logView === 'log' ? (
                 <ErrorBoundary compact label="Log">
                   <LogPage
+                    userId={userId}
                     days={days}
                     sessions={sessions}
                     unit={unit}
+                    onDraftCountChange={setUnsavedDraftCount}
                     onSaveSession={async (input) => {
-                      const saved = await saveWorkoutSession(userId, input)
-                      setSessions((prev) =>
-                        [saved, ...prev].sort(
-                          (a, b) =>
-                            b.log_date.localeCompare(a.log_date) ||
-                            b.created_at.localeCompare(a.created_at)
+                      const sessionId = createClientId()
+                      const nowIso = new Date().toISOString()
+                      const payload = {
+                        id: sessionId,
+                        log_date: input.log_date,
+                        day_name: input.day_name.trim(),
+                        week_number: input.week_number,
+                        created_at: nowIso,
+                        sets: input.sets.map((st) => ({
+                          id: createClientId(),
+                          exercise_name: st.exercise_name.trim(),
+                          set_number: st.set_number,
+                          weight: st.weight,
+                          reps: st.reps,
+                        })),
+                      }
+                      const outcome = await sync.enqueue({
+                        id: createClientId(),
+                        user_id: userId,
+                        created_at: nowIso,
+                        attempts: 0,
+                        next_retry_at: 0,
+                        status: 'pending',
+                        kind: 'save_session',
+                        payload,
+                      })
+                      if (outcome === 'synced' && !sync.idbAvailable) {
+                        const savedSession: WorkoutSession = {
+                          id: payload.id,
+                          user_id: userId,
+                          log_date: payload.log_date,
+                          day_name: payload.day_name,
+                          week_number: payload.week_number,
+                          created_at: payload.created_at,
+                          syncState: 'synced',
+                          sets: payload.sets.map((st) => ({
+                            ...st,
+                            session_id: payload.id,
+                            user_id: userId,
+                            created_at: payload.created_at,
+                          })),
+                        }
+                        setServerSessions((curr) =>
+                          sortSessions([savedSession, ...curr.filter((s) => s.id !== savedSession.id)])
                         )
-                      )
+                      }
+                      return outcome
                     }}
                     onGoToSplit={() => setActiveTab('split')}
                     onSaved={() => setLogView('history')}
@@ -216,91 +328,182 @@ function LogbookApp({ userId, userEmail }: { userId: string; userEmail: string |
                         ?.sets?.find((st) => st.id === setId)
                       if (currentSet && isSetUnchanged(currentSet, patch)) return
 
-                      const previous = sessions
-                      setSessions((curr) =>
-                        curr.map((s) =>
-                          s.id !== sessionId
-                            ? s
-                            : {
-                                ...s,
-                                sets: (s.sets ?? []).map((st) =>
-                                  st.id === setId ? { ...st, ...patch } : st
-                                ),
-                              }
+                      const outcome = await sync.enqueue({
+                        id: createClientId(),
+                        user_id: userId,
+                        created_at: new Date().toISOString(),
+                        attempts: 0,
+                        next_retry_at: 0,
+                        status: 'pending',
+                        kind: 'update_set',
+                        payload: { set_id: setId, session_id: sessionId, ...patch },
+                      })
+                      if (outcome === 'synced' && !sync.idbAvailable) {
+                        setServerSessions((curr) =>
+                          curr.map((s) =>
+                            s.id !== sessionId
+                              ? s
+                              : {
+                                  ...s,
+                                  sets: (s.sets ?? []).map((st) =>
+                                    st.id === setId ? { ...st, ...patch } : st
+                                  ),
+                                }
+                          )
                         )
-                      )
-                      try {
-                        await updateWorkoutSet(userId, setId, patch)
-                      } catch (err) {
-                        setSessions(previous)
-                        throw err
                       }
                     }}
                     onAddSet={async (input) => {
-                      const created = await addWorkoutSetToSession(userId, input)
-                      setSessions((curr) =>
-                        curr.map((s) => {
-                          if (s.id !== input.session_id) return s
-                          const others = (s.sets ?? []).filter((st) => st.id !== created.id)
-                          return {
-                            ...s,
-                            sets: [...others, created].sort((a, b) => a.set_number - b.set_number),
-                          }
-                        })
-                      )
+                      const newSetId = createClientId()
+                      const nowIso = new Date().toISOString()
+                      const outcome = await sync.enqueue({
+                        id: createClientId(),
+                        user_id: userId,
+                        created_at: nowIso,
+                        attempts: 0,
+                        next_retry_at: 0,
+                        status: 'pending',
+                        kind: 'add_set',
+                        payload: { id: newSetId, ...input },
+                      })
+                      if (outcome === 'synced' && !sync.idbAvailable) {
+                        const created: WorkoutSet = {
+                          id: newSetId,
+                          session_id: input.session_id,
+                          user_id: userId,
+                          exercise_name: input.exercise_name.trim(),
+                          set_number: input.set_number,
+                          weight: input.weight,
+                          reps: input.reps,
+                          created_at: nowIso,
+                        }
+                        setServerSessions((curr) =>
+                          curr.map((s) => {
+                            if (s.id !== input.session_id) return s
+                            const others = (s.sets ?? []).filter((st) => st.id !== created.id)
+                            return {
+                              ...s,
+                              sets: [...others, created].sort((a, b) => a.set_number - b.set_number),
+                            }
+                          })
+                        )
+                      }
                     }}
                     onDeleteSet={async (setId, sessionId) => {
-                      const previous = sessions
                       const deletedSet = sessions
                         .find((s) => s.id === sessionId)
                         ?.sets?.find((st) => st.id === setId)
-                      setSessions((curr) =>
-                        curr.map((s) =>
-                          s.id !== sessionId
-                            ? s
-                            : { ...s, sets: (s.sets ?? []).filter((st) => st.id !== setId) }
+
+                      const outcome = await sync.enqueue({
+                        id: createClientId(),
+                        user_id: userId,
+                        created_at: new Date().toISOString(),
+                        attempts: 0,
+                        next_retry_at: 0,
+                        status: 'pending',
+                        kind: 'delete_set',
+                        payload: { set_id: setId, session_id: sessionId },
+                      })
+                      if (outcome === 'synced' && !sync.idbAvailable) {
+                        setServerSessions((curr) =>
+                          curr.map((s) =>
+                            s.id !== sessionId
+                              ? s
+                              : { ...s, sets: (s.sets ?? []).filter((st) => st.id !== setId) }
+                          )
                         )
-                      )
-                      try {
-                        await deleteWorkoutSet(userId, setId)
-                        if (deletedSet) {
-                          showToast('Set deleted', 'info', 4800, {
-                            label: 'Undo',
-                            onClick: () => {
-                              setSessions(previous)
-                              void restoreWorkoutSet(userId, deletedSet).catch(() => {
-                                showToast('Could not restore set.', 'error')
-                                void refresh()
+                      }
+
+                      if (deletedSet) {
+                        showToast('Set deleted', 'info', 4800, {
+                          label: 'Undo',
+                          onClick: () => {
+                            // Functional state update — never restores stale unrelated deletions!
+                            setServerSessions((curr) =>
+                              curr.map((s) => {
+                                if (s.id !== sessionId) return s
+                                const existing = s.sets ?? []
+                                if (existing.some((st) => st.id === deletedSet.id)) return s
+                                return {
+                                  ...s,
+                                  sets: [...existing, deletedSet].sort(
+                                    (a, b) => a.set_number - b.set_number
+                                  ),
+                                }
                               })
-                            },
-                          })
-                        }
-                      } catch (err) {
-                        setSessions(previous)
-                        showToast(err instanceof Error ? err.message : 'Could not delete set.', 'error')
+                            )
+                            void sync.enqueue({
+                              id: createClientId(),
+                              user_id: userId,
+                              created_at: new Date().toISOString(),
+                              attempts: 0,
+                              next_retry_at: 0,
+                              status: 'pending',
+                              kind: 'add_set',
+                              payload: {
+                                id: deletedSet.id,
+                                session_id: deletedSet.session_id,
+                                exercise_name: deletedSet.exercise_name,
+                                set_number: deletedSet.set_number,
+                                weight: deletedSet.weight,
+                                reps: deletedSet.reps,
+                              },
+                            })
+                          },
+                        })
                       }
                     }}
                     onDeleteSession={async (sessionId) => {
-                      const previous = sessions
                       const deletedSession = sessions.find((s) => s.id === sessionId)
-                      setSessions((curr) => curr.filter((s) => s.id !== sessionId))
-                      try {
-                        await deleteWorkoutSession(userId, sessionId)
-                        if (deletedSession) {
-                          showToast('Session deleted', 'info', 4800, {
-                            label: 'Undo',
-                            onClick: () => {
-                              setSessions(previous)
-                              void restoreWorkoutSession(userId, deletedSession).catch(() => {
-                                showToast('Could not restore session.', 'error')
-                                void refresh()
-                              })
-                            },
-                          })
-                        }
-                      } catch (err) {
-                        setSessions(previous)
-                        throw err
+
+                      const outcome = await sync.enqueue({
+                        id: createClientId(),
+                        user_id: userId,
+                        created_at: new Date().toISOString(),
+                        attempts: 0,
+                        next_retry_at: 0,
+                        status: 'pending',
+                        kind: 'delete_session',
+                        payload: { session_id: sessionId },
+                      })
+                      if (outcome === 'synced' && !sync.idbAvailable) {
+                        setServerSessions((curr) => curr.filter((s) => s.id !== sessionId))
+                      }
+
+                      if (deletedSession) {
+                        showToast('Session deleted', 'info', 4800, {
+                          label: 'Undo',
+                          onClick: () => {
+                            // Functional state update — never resurrects other deleted sessions!
+                            setServerSessions((curr) => {
+                              if (curr.some((s) => s.id === deletedSession.id)) return curr
+                              return sortSessions([...curr, { ...deletedSession, syncState: 'synced' }])
+                            })
+                            void sync.enqueue({
+                              id: createClientId(),
+                              user_id: userId,
+                              created_at: new Date().toISOString(),
+                              attempts: 0,
+                              next_retry_at: 0,
+                              status: 'pending',
+                              kind: 'save_session',
+                              payload: {
+                                id: deletedSession.id,
+                                log_date: deletedSession.log_date,
+                                day_name: deletedSession.day_name,
+                                week_number: deletedSession.week_number,
+                                created_at: deletedSession.created_at,
+                                sets: (deletedSession.sets ?? []).map((st) => ({
+                                  id: st.id,
+                                  exercise_name: st.exercise_name,
+                                  set_number: st.set_number,
+                                  weight: st.weight,
+                                  reps: st.reps,
+                                })),
+                              },
+                            })
+                          },
+                        })
                       }
                     }}
                   />
@@ -337,6 +540,18 @@ function LogbookApp({ userId, userEmail }: { userId: string; userEmail: string |
           )}
         </>
       )}
+
+      <SyncQueueModal
+        open={syncModalOpen}
+        onClose={() => setSyncModalOpen(false)}
+        queue={sync.queue}
+        isOnline={sync.isOnline}
+        isSyncing={sync.isSyncing}
+        idbAvailable={sync.idbAvailable}
+        onSyncNow={handleSyncNow}
+        onDiscard={sync.discardMutation}
+        onExportJson={handleExportJson}
+      />
     </Layout>
   )
 }
@@ -377,6 +592,7 @@ export default function App() {
     <ThemeProvider>
       <ToastProvider>
         <AuthProvider>
+          <SwUpdateBanner />
           <AppGate />
         </AuthProvider>
       </ToastProvider>

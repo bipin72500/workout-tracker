@@ -156,3 +156,18 @@ export function shouldAllowAction(lastRunMs: { current: number }, cooldownMs = 3
   lastRunMs.current = now
   return true
 }
+
+/**
+ * Trim whitespace, collapse internal spaces, and reuse canonical casing
+ * from known exercise names (case-insensitive match).
+ */
+export function canonicalizeExerciseName(name: string, knownNames: string[]): string {
+  const cleaned = name.trim().replace(/\s+/g, ' ')
+  if (!cleaned) return ''
+  const target = cleaned.toLowerCase()
+  for (const existing of knownNames) {
+    const trimmed = existing.trim().replace(/\s+/g, ' ')
+    if (trimmed && trimmed.toLowerCase() === target) return trimmed
+  }
+  return cleaned
+}

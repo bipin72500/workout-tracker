@@ -243,12 +243,16 @@ export const HistoryPage = memo(function HistoryPage({
       ) : (
         <div className="space-y-4">
           {sessions.map((session) => {
-            // Group sets cleanly by exercise_name preserving first-seen order
-            const groups = new Map<string, WorkoutSet[]>()
+            // Group sets cleanly case-insensitively using canonical casing
+            const groups = new Map<string, { label: string; sets: WorkoutSet[] }>()
             for (const st of session.sets ?? []) {
-              const list = groups.get(st.exercise_name) ?? []
-              list.push(st)
-              groups.set(st.exercise_name, list)
+              const key = st.exercise_name.trim().replace(/\s+/g, ' ').toLowerCase()
+              const existing = groups.get(key)
+              if (existing) {
+                existing.sets.push(st)
+              } else {
+                groups.set(key, { label: st.exercise_name.trim(), sets: [st] })
+              }
             }
             const armed = confirmDeleteId === session.id
 
@@ -269,6 +273,30 @@ export const HistoryPage = memo(function HistoryPage({
                       >
                         Week {session.week_number}
                       </span>
+                      {session.syncState === 'pending' && (
+                        <span
+                          className="rounded-full border px-2 py-0.5 text-[10px] font-medium"
+                          style={{
+                            backgroundColor: 'var(--accent-amber-soft)',
+                            borderColor: 'var(--accent-amber-border)',
+                            color: 'var(--accent-amber-text)',
+                          }}
+                        >
+                          Pending sync
+                        </span>
+                      )}
+                      {session.syncState === 'failed' && (
+                        <span
+                          className="rounded-full border px-2 py-0.5 text-[10px] font-medium"
+                          style={{
+                            backgroundColor: 'var(--accent-amber-soft)',
+                            borderColor: 'var(--accent-amber-border)',
+                            color: 'var(--accent-amber-text)',
+                          }}
+                        >
+                          Needs sync
+                        </span>
+                      )}
                     </div>
                     <p className="tabular-nums mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
                       {formatDateDisplay(session.log_date)} · {(session.sets ?? []).length} sets
@@ -298,9 +326,10 @@ export const HistoryPage = memo(function HistoryPage({
                 </div>
 
                 <div className="space-y-4">
-                  {[...groups.entries()].map(([exName, exSets]) => {
+                  {[...groups.values()].map(({ label: exName, sets: exSets }) => {
                     const isAddingHere =
-                      addingFor?.sessionId === session.id && addingFor.exerciseName === exName
+                      addingFor?.sessionId === session.id &&
+                      addingFor.exerciseName.toLowerCase() === exName.toLowerCase()
                     const maxNum = exSets.reduce((m, s) => Math.max(m, s.set_number), exSets.length)
 
                     return (

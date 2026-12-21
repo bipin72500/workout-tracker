@@ -3,7 +3,8 @@ import { ArrowDown, ArrowUp, Pencil, Plus, Trash2, X } from 'lucide-react'
 import { ExerciseSelectModal } from '../components/ExerciseSelectModal'
 import { Modal } from '../components/ui/Modal'
 import { useToast } from '../contexts/ToastContext'
-import { shouldAllowAction } from '../lib/smartFilter'
+import { BUILTIN_EXERCISES } from '../data/exercises'
+import { canonicalizeExerciseName, shouldAllowAction } from '../lib/smartFilter'
 import type { WorkoutDay, WorkoutSession } from '../types/database'
 
 interface SplitPageProps {
@@ -31,6 +32,17 @@ export const SplitPage = memo(function SplitPage({
   const [saving, setSaving] = useState(false)
   const [confirmDeleteDay, setConfirmDeleteDay] = useState<WorkoutDay | null>(null)
   const lastActionRef = useRef(0)
+
+  const knownCanonicalNames = useMemo(() => {
+    const names = new Set<string>(BUILTIN_EXERCISES.map((e) => e.name))
+    for (const d of days) {
+      for (const ex of d.exercises) names.add(ex)
+    }
+    for (const s of sessions) {
+      for (const st of s.sets ?? []) names.add(st.exercise_name)
+    }
+    return [...names]
+  }, [days, sessions])
 
   const knownCustomNames = useMemo(() => {
     const names = new Set<string>()
@@ -334,7 +346,12 @@ export const SplitPage = memo(function SplitPage({
         onClose={() => setPickerOpen(false)}
         title="Add to Split Day"
         knownCustomNames={knownCustomNames}
-        onSelect={(name) => setExercises((prev) => [...prev, name])}
+        onSelect={(name) =>
+          setExercises((prev) => [
+            ...prev,
+            canonicalizeExerciseName(name, knownCanonicalNames),
+          ])
+        }
       />
 
       {/* Confirm Delete Modal */}

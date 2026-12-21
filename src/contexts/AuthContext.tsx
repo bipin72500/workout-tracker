@@ -17,7 +17,9 @@ function clearUserBrowserCaches() {
   try {
     // Clear any leftover sessionStorage drafts/queues
     window.sessionStorage.clear()
-    // Remove any ironlog_* localStorage keys except theme preference
+    // Clear unsaved local drafts & user-specific localStorage caches (keep theme preference).
+    // Note: IndexedDB offline sync queue is strictly partitioned by user_id and intentionally
+    // preserved across sign-out so pending unsynced workouts are never silently lost or leaked.
     const toRemove: string[] = []
     for (let i = 0; i < window.localStorage.length; i += 1) {
       const k = window.localStorage.key(i)
