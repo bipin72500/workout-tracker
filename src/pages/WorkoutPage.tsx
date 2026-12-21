@@ -51,7 +51,6 @@ import type {
   MuscleGroup,
   RecoveryLog,
   Routine,
-  SetType,
   UnitPref,
   WorkoutSession,
 } from '../types/database'
@@ -121,10 +120,8 @@ const SessionElapsedClock = memo(function SessionElapsedClock({ startedAt }: { s
   )
 })
 
-function nextSetType(current: SetType): SetType {
-  if (current === 'working') return 'warmup'
-  if (current === 'warmup') return 'drop'
-  return 'working'
+function formatSimpleLast(weightKg: number, reps: number, unit: UnitPref): string {
+  return `Last: ${formatWeight(weightKg, unit, true)} × ${reps}`
 }
 
 export function WorkoutPage({
@@ -884,8 +881,8 @@ export function WorkoutPage({
 
                     <p className="tabular-nums mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
                       {rec.lastTopSet
-                        ? `Last: ${formatWeight(rec.lastTopSet.weight_kg, unit, true)} × ${rec.lastTopSet.reps} reps${rec.lastTopSet.rir !== null ? ` @${rec.lastTopSet.rir}` : ''} (read-only)`
-                        : 'No previous record yet — enter today manually'}
+                        ? formatSimpleLast(rec.lastTopSet.weight_kg, rec.lastTopSet.reps, unit)
+                        : 'No previous record yet'}
                     </p>
                   </div>
 
@@ -961,27 +958,20 @@ export function WorkoutPage({
                   </div>
                 </div>
 
-                {/* 2. Clean blank manual Weight & Reps inputs */}
-                <div className="scroll-x-contain mt-3.5 overflow-x-auto px-2.5 sm:px-4">
-                  <table className="w-full min-w-[320px] border-separate border-spacing-y-1.5 text-left">
+                {/* 2. Pure Set · Weight · Reps · Done table (zero complexity, zero auto-fill) */}
+                <div className="mt-3.5 px-2.5 sm:px-4">
+                  <table className="w-full border-separate border-spacing-y-1.5 text-left">
                     <thead>
                       <tr className="text-[11px] font-medium uppercase tracking-wider" style={{ color: 'var(--text-muted)' }}>
-                        <th className="w-10 pb-1 text-center">Set</th>
-                        <th className="w-[116px] pb-1 text-center sm:w-[132px]">Weight ({unit})</th>
-                        <th className="w-[68px] pb-1 text-center sm:w-[76px]">Reps</th>
-                        <th className="w-[54px] pb-1 text-center">RIR</th>
-                        <th className="w-12 pb-1 text-center">Done</th>
+                        <th className="w-12 pb-1 text-center">Set</th>
+                        <th className="pb-1 text-center">Weight ({unit})</th>
+                        <th className="w-24 pb-1 text-center sm:w-28">Reps</th>
+                        <th className="w-14 pb-1 text-center">Done</th>
                       </tr>
                     </thead>
                     <tbody>
                       {ex.sets.map((s) => {
-                        const badgeText =
-                          s.set_type === 'warmup'
-                            ? 'W'
-                            : s.set_type === 'drop'
-                              ? 'D'
-                              : String(workingNumberMap.get(s.id) ?? s.set_number)
-
+                        const setLabel = String(workingNumberMap.get(s.id) ?? s.set_number)
                         const hasPr = s.completed && (s.is_pr_weight || s.is_pr_reps || s.is_pr_e1rm)
 
                         return (
@@ -993,23 +983,19 @@ export function WorkoutPage({
                             }}
                           >
                             <td className="rounded-l-xl py-1 pl-1 text-center align-middle">
-                              <button
-                                type="button"
-                                onClick={() => updateSet(ex.id, s.id, { set_type: nextSetType(s.set_type) })}
-                                className="tabular-nums mx-auto flex h-10 w-10 items-center justify-center rounded-xl text-xs font-semibold transition-transform active:scale-95"
-                                style={
-                                  s.set_type === 'warmup'
-                                    ? { backgroundColor: 'var(--accent-amber-soft)', color: 'var(--accent-amber-text)' }
-                                    : { backgroundColor: 'var(--bg-surface-muted)', color: 'var(--text-secondary)' }
-                                }
-                                title="Tap to cycle set type (Working / Warm-up / Drop)"
-                                aria-label={`Set ${badgeText}, ${s.set_type}. Tap to change.`}
+                              <span
+                                className="tabular-nums mx-auto flex h-10 w-10 items-center justify-center rounded-xl text-xs font-semibold"
+                                style={{
+                                  backgroundColor: 'var(--bg-surface-muted)',
+                                  color: 'var(--text-secondary)',
+                                }}
+                                aria-label={`Set ${setLabel}`}
                               >
-                                {badgeText}
-                              </button>
+                                {setLabel}
+                              </span>
                             </td>
 
-                            <td className="px-1 py-1 align-middle">
+                            <td className="px-1.5 py-1 align-middle">
                               <div
                                 className="flex items-center overflow-hidden rounded-xl border"
                                 style={{
@@ -1024,7 +1010,7 @@ export function WorkoutPage({
                                       weight_kg: stepDisplayWeight(s.weight_kg, -ex.weight_increment_kg, unit),
                                     })
                                   }
-                                  className="flex h-11 w-8 shrink-0 items-center justify-center transition-opacity hover:opacity-75"
+                                  className="flex h-11 w-9 shrink-0 items-center justify-center transition-opacity hover:opacity-75"
                                   style={{ color: 'var(--text-muted)' }}
                                   aria-label="Decrease weight"
                                 >
@@ -1033,6 +1019,7 @@ export function WorkoutPage({
                                 <input
                                   type="number"
                                   inputMode="decimal"
+                                  enterKeyHint="next"
                                   step="0.5"
                                   min="0"
                                   value={s.weight_kg === 0 ? '' : fromKg(s.weight_kg, unit)}
@@ -1043,8 +1030,8 @@ export function WorkoutPage({
                                     })
                                   }}
                                   placeholder="—"
-                                  aria-label={`Set ${badgeText} weight in ${unit}`}
-                                  className="tabular-nums h-11 w-full min-w-[44px] bg-transparent text-center text-sm font-semibold focus:outline-none"
+                                  aria-label={`Set ${setLabel} weight in ${unit}`}
+                                  className="tabular-nums h-11 w-full min-w-[48px] bg-transparent text-center text-sm font-semibold focus:outline-none"
                                   style={{ color: 'var(--text-primary)' }}
                                 />
                                 <button
@@ -1054,7 +1041,7 @@ export function WorkoutPage({
                                       weight_kg: stepDisplayWeight(s.weight_kg, ex.weight_increment_kg, unit),
                                     })
                                   }
-                                  className="flex h-11 w-8 shrink-0 items-center justify-center transition-opacity hover:opacity-75"
+                                  className="flex h-11 w-9 shrink-0 items-center justify-center transition-opacity hover:opacity-75"
                                   style={{ color: 'var(--text-muted)' }}
                                   aria-label="Increase weight"
                                 >
@@ -1063,10 +1050,11 @@ export function WorkoutPage({
                               </div>
                             </td>
 
-                            <td className="px-1 py-1 align-middle">
+                            <td className="px-1.5 py-1 align-middle">
                               <input
                                 type="number"
                                 inputMode="numeric"
+                                enterKeyHint="done"
                                 min="0"
                                 max="200"
                                 value={s.reps === 0 ? '' : s.reps}
@@ -1075,7 +1063,7 @@ export function WorkoutPage({
                                   updateSet(ex.id, s.id, { reps: Number.isFinite(raw) ? Math.max(0, raw) : 0 })
                                 }}
                                 placeholder="—"
-                                aria-label={`Set ${badgeText} reps`}
+                                aria-label={`Set ${setLabel} reps`}
                                 className="tabular-nums h-11 w-full rounded-xl border text-center text-sm font-semibold"
                                 style={{
                                   backgroundColor: 'var(--bg-input)',
@@ -1085,37 +1073,12 @@ export function WorkoutPage({
                               />
                             </td>
 
-                            <td className="px-1 py-1 align-middle">
-                              <select
-                                value={s.rir === null ? '' : String(s.rir)}
-                                onChange={(e) =>
-                                  updateSet(ex.id, s.id, {
-                                    rir: e.target.value === '' ? null : Number(e.target.value),
-                                  })
-                                }
-                                aria-label={`Set ${badgeText} reps in reserve`}
-                                className="tabular-nums h-11 w-full rounded-xl border px-1 text-center text-xs font-medium"
-                                style={{
-                                  backgroundColor: 'var(--bg-input)',
-                                  borderColor: 'var(--border-subtle)',
-                                  color: 'var(--text-secondary)',
-                                }}
-                              >
-                                <option value="">—</option>
-                                <option value="0">0</option>
-                                <option value="1">1</option>
-                                <option value="2">2</option>
-                                <option value="3">3</option>
-                                <option value="4">4+</option>
-                              </select>
-                            </td>
-
                             <td className="rounded-r-xl py-1 pr-1 text-center align-middle">
                               <button
                                 type="button"
                                 onClick={() => toggleCompleteSet(ex, s)}
                                 aria-pressed={s.completed}
-                                aria-label={`Mark set ${badgeText} ${s.completed ? 'incomplete' : 'complete'}`}
+                                aria-label={`Mark set ${setLabel} ${s.completed ? 'incomplete' : 'complete'}`}
                                 className={`btn-touch mx-auto flex h-11 w-11 items-center justify-center rounded-xl border transition-transform active:scale-95 ${
                                   poppingSetId === s.id ? 'animate-set-pop' : ''
                                 }`}
