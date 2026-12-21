@@ -25,6 +25,10 @@ interface AuthContextValue {
         | 'split_start_date'
         | 'training_block_name'
         | 'height_cm'
+        | 'daily_calories_target'
+        | 'daily_protein_target_g'
+        | 'daily_carbs_target_g'
+        | 'daily_fats_target_g'
       >
     >
   ) => Promise<void>

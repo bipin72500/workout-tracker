@@ -1,11 +1,16 @@
 import type {
+  BodyMetric,
   BodyweightLog,
   CustomExercise,
+  CustomFood,
+  DietLog,
   RecoveryLog,
   Routine,
+  SleepLog,
   UnitPref,
   WorkoutSession,
 } from '../types/database'
+import { getLocalDateKey } from './dateUtils'
 import { fromKg } from './units'
 
 function triggerDownload(filename: string, content: string, mimeType: string): void {
@@ -35,11 +40,15 @@ export function exportBackupJson(payload: {
   sessions: WorkoutSession[]
   bodyweightLogs: BodyweightLog[]
   recoveryLogs?: RecoveryLog[]
+  customFoods?: CustomFood[]
+  dietLogs?: DietLog[]
+  sleepLogs?: SleepLog[]
+  bodyMetrics?: BodyMetric[]
 }): void {
-  const dateStamp = new Date().toISOString().slice(0, 10)
+  const dateStamp = getLocalDateKey()
   const data = {
     app: 'IronLog',
-    version: 1,
+    version: 2,
     exported_at: new Date().toISOString(),
     unit_pref: payload.unit,
     ...payload,
@@ -52,7 +61,7 @@ export function exportBackupJson(payload: {
 }
 
 export function exportLogsCsv(sessions: WorkoutSession[], unit: UnitPref): void {
-  const dateStamp = new Date().toISOString().slice(0, 10)
+  const dateStamp = getLocalDateKey()
   const header = [
     'Date',
     'Routine',
@@ -75,7 +84,7 @@ export function exportLogsCsv(sessions: WorkoutSession[], unit: UnitPref): void 
   for (const session of [...sessions].sort(
     (a, b) => new Date(b.started_at).getTime() - new Date(a.started_at).getTime()
   )) {
-    const dateStr = new Date(session.started_at).toISOString().slice(0, 10)
+    const dateStr = getLocalDateKey(session.started_at)
     const durationMin = Math.round(session.duration_seconds / 60)
     for (const ex of session.exercises ?? []) {
       for (const s of ex.sets ?? []) {
@@ -105,4 +114,56 @@ export function exportLogsCsv(sessions: WorkoutSession[], unit: UnitPref): void 
   }
 
   triggerDownload(`ironlog-workout-logs-${dateStamp}.csv`, rows.join('\n'), 'text/csv;charset=utf-8;')
+}
+
+export interface UnifiedDiaryCsvRow {
+  date: string
+  workoutSummary: string
+  totalVolume: number
+  calories: number
+  proteinG: number
+  carbsG: number
+  fatsG: number
+  sleepHours: number | null
+  recoveryIndex: number | null
+  weightDisplay: number | null
+  bmi: number | null
+}
+
+export function exportDiaryCsv(rows: UnifiedDiaryCsvRow[], unit: UnitPref): void {
+  const dateStamp = getLocalDateKey()
+  const header = [
+    'Date',
+    'Workout',
+    `Volume (${unit})`,
+    'Calories (kcal)',
+    'Protein (g)',
+    'Carbs (g)',
+    'Fats (g)',
+    'Sleep (hrs)',
+    'Recovery (%)',
+    `Weight (${unit})`,
+    'BMI',
+  ]
+  const csvRows = [header.map(escapeCsvCell).join(',')]
+  for (const r of rows) {
+    csvRows.push(
+      [
+        r.date,
+        r.workoutSummary,
+        r.totalVolume,
+        r.calories,
+        r.proteinG,
+        r.carbsG,
+        r.fatsG,
+        r.sleepHours ?? '',
+        r.recoveryIndex ?? '',
+        r.weightDisplay ?? '',
+        r.bmi ?? '',
+      ]
+        .map(escapeCsvCell)
+        .join(',')
+    )
+  }
+  triggerDownload(`ironlog-diary-${dateStamp}.csv`, csvRows.join('\n'), 'text/csv;charset=utf-8;')
 }

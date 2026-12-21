@@ -17,10 +17,14 @@ import { useTheme } from '../contexts/ThemeContext'
 import { useToast } from '../contexts/ToastContext'
 import { exportBackupJson, exportLogsCsv } from '../lib/exportUtils'
 import type {
+  BodyMetric,
   BodyweightLog,
   CustomExercise,
+  CustomFood,
+  DietLog,
   RecoveryLog,
   Routine,
+  SleepLog,
   UnitPref,
   WorkoutSession,
 } from '../types/database'
@@ -28,7 +32,11 @@ import type {
 interface SettingsPageProps {
   routines: Routine[]
   customExercises: CustomExercise[]
+  customFoods: CustomFood[]
   sessions: WorkoutSession[]
+  dietLogs: DietLog[]
+  sleepLogs: SleepLog[]
+  bodyMetrics: BodyMetric[]
   bodyweightLogs: BodyweightLog[]
   recoveryLogs: RecoveryLog[]
   onSeedSampleData: () => Promise<void>
@@ -38,7 +46,11 @@ interface SettingsPageProps {
 export function SettingsPage({
   routines,
   customExercises,
+  customFoods,
   sessions,
+  dietLogs,
+  sleepLogs,
+  bodyMetrics,
   bodyweightLogs,
   recoveryLogs,
   onSeedSampleData,
@@ -52,7 +64,20 @@ export function SettingsPage({
   const [heightInput, setHeightInput] = useState(
     profile?.height_cm != null ? String(profile.height_cm) : ''
   )
+  const [calTarget, setCalTarget] = useState(
+    profile?.daily_calories_target != null ? String(profile.daily_calories_target) : ''
+  )
+  const [protTarget, setProtTarget] = useState(
+    profile?.daily_protein_target_g != null ? String(profile.daily_protein_target_g) : ''
+  )
+  const [carbTarget, setCarbTarget] = useState(
+    profile?.daily_carbs_target_g != null ? String(profile.daily_carbs_target_g) : ''
+  )
+  const [fatTarget, setFatTarget] = useState(
+    profile?.daily_fats_target_g != null ? String(profile.daily_fats_target_g) : ''
+  )
   const [savingName, setSavingName] = useState(false)
+  const [savingTargets, setSavingTargets] = useState(false)
   const [seeding, setSeeding] = useState(false)
   const [clearing, setClearing] = useState(false)
 
@@ -81,6 +106,32 @@ export function SettingsPage({
       showToast(err instanceof Error ? err.message : 'Failed to save profile.', 'error')
     } finally {
       setSavingName(false)
+    }
+  }
+
+  const handleSaveMacroTargets = async () => {
+    setSavingTargets(true)
+    try {
+      const parseOpt = (v: string) => (v.trim() === '' ? null : Number(v))
+      const cal = parseOpt(calTarget)
+      const p = parseOpt(protTarget)
+      const c = parseOpt(carbTarget)
+      const f = parseOpt(fatTarget)
+      if ([cal, p, c, f].some((n) => n !== null && (!Number.isFinite(n) || n < 0))) {
+        showToast('Macro targets must be valid positive numbers.', 'info')
+        return
+      }
+      await patchProfile({
+        daily_calories_target: cal !== null ? Math.round(cal) : null,
+        daily_protein_target_g: p,
+        daily_carbs_target_g: c,
+        daily_fats_target_g: f,
+      })
+      showToast('Daily nutrition targets saved', 'success')
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to save targets.', 'error')
+    } finally {
+      setSavingTargets(false)
     }
   }
 
@@ -337,17 +388,92 @@ export function SettingsPage({
         </div>
       </section>
 
+      {/* Optional Daily Nutrition Targets */}
+      <section className="surface-card space-y-3 p-4 sm:p-5">
+        <h2 className="text-base font-bold">Daily Nutrition Targets (Optional)</h2>
+        <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+          Leave blank if you prefer open tracking. Shown as calm progress bars in the Diet calculator.
+        </p>
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
+          <input
+            type="number"
+            inputMode="numeric"
+            min={500}
+            max={12000}
+            value={calTarget}
+            onChange={(e) => setCalTarget(e.target.value)}
+            placeholder="kcal"
+            aria-label="Daily calorie target"
+            className="tabular-nums min-h-[44px] rounded-xl border px-3 text-sm"
+            style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+          />
+          <input
+            type="number"
+            inputMode="decimal"
+            min={0}
+            value={protTarget}
+            onChange={(e) => setProtTarget(e.target.value)}
+            placeholder="Protein g"
+            aria-label="Daily protein target in grams"
+            className="tabular-nums min-h-[44px] rounded-xl border px-3 text-sm"
+            style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+          />
+          <input
+            type="number"
+            inputMode="decimal"
+            min={0}
+            value={carbTarget}
+            onChange={(e) => setCarbTarget(e.target.value)}
+            placeholder="Carbs g"
+            aria-label="Daily carbs target in grams"
+            className="tabular-nums min-h-[44px] rounded-xl border px-3 text-sm"
+            style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+          />
+          <input
+            type="number"
+            inputMode="decimal"
+            min={0}
+            value={fatTarget}
+            onChange={(e) => setFatTarget(e.target.value)}
+            placeholder="Fats g"
+            aria-label="Daily fats target in grams"
+            className="tabular-nums min-h-[44px] rounded-xl border px-3 text-sm"
+            style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+          />
+          <button
+            type="button"
+            disabled={savingTargets}
+            onClick={() => void handleSaveMacroTargets()}
+            className="col-span-2 min-h-[44px] rounded-xl px-4 text-sm font-semibold text-white disabled:opacity-60 sm:col-span-1"
+            style={{ backgroundColor: 'var(--accent-emerald)' }}
+          >
+            {savingTargets ? 'Saving...' : 'Save'}
+          </button>
+        </div>
+      </section>
+
       {/* Data Export */}
       <section className="surface-card space-y-3 p-4 sm:p-5">
         <h2 className="text-base font-bold">Data Portability</h2>
         <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-          Download a complete snapshot of your cloud routines, workouts, sets, and body weight logs anytime.
+          Download a complete snapshot of your workouts, diet, sleep, and body metrics anytime.
         </p>
         <div className="grid gap-2.5 sm:grid-cols-2">
           <button
             type="button"
             onClick={() => {
-              exportBackupJson({ unit, routines, customExercises, sessions, bodyweightLogs, recoveryLogs })
+              exportBackupJson({
+                unit,
+                routines,
+                customExercises,
+                sessions,
+                bodyweightLogs,
+                recoveryLogs,
+                customFoods,
+                dietLogs,
+                sleepLogs,
+                bodyMetrics,
+              })
               showToast('JSON backup downloaded', 'success')
             }}
             className="flex min-h-[46px] items-center justify-center gap-2 rounded-xl border px-4 text-sm font-semibold transition hover:opacity-85"

@@ -1,16 +1,22 @@
+import { getLocalDateKey } from '../lib/dateUtils'
 import { SAMPLE_BODYWEIGHT, SAMPLE_ROUTINES, SAMPLE_SESSIONS } from '../lib/seedData'
 import { supabase } from '../lib/supabase'
 import type {
   ActiveWorkoutDraft,
+  BodyMetric,
   BodyweightLog,
   CustomExercise,
+  CustomFood,
+  DietLog,
   ExerciseLog,
+  MealType,
   MuscleGroup,
   Profile,
   RecoveryLog,
   Routine,
   RoutineExercise,
   SetLog,
+  SleepLog,
   WorkoutSession,
 } from '../types/database'
 
@@ -67,6 +73,10 @@ export async function updateProfile(
       | 'split_start_date'
       | 'training_block_name'
       | 'height_cm'
+      | 'daily_calories_target'
+      | 'daily_protein_target_g'
+      | 'daily_carbs_target_g'
+      | 'daily_fats_target_g'
     >
   >
 ): Promise<Profile> {
@@ -747,7 +757,7 @@ export async function seedSampleData(userId: string): Promise<void> {
   // 3. Upsert sample bodyweight logs
   const bwRows = SAMPLE_BODYWEIGHT.map((b) => {
     const d = new Date(now - b.daysAgo * 86400 * 1000)
-    const dateKey = d.toISOString().slice(0, 10)
+    const dateKey = getLocalDateKey(d)
     return {
       user_id: userId,
       logged_date: dateKey,
@@ -847,4 +857,313 @@ export async function clearSampleData(userId: string): Promise<void> {
     client.from('bodyweight_logs').delete().eq('user_id', userId).eq('is_sample', true),
     client.from('recovery_logs').delete().eq('user_id', userId).eq('is_sample', true),
   ])
+}
+
+/* =====================================================================
+ * CUSTOM FOODS
+ * ===================================================================== */
+function mapCustomFood(row: Record<string, unknown>): CustomFood {
+  return {
+    ...(row as unknown as CustomFood),
+    serving_grams: row.serving_grams === null ? null : Number(row.serving_grams),
+    calories: Number(row.calories),
+    protein_g: Number(row.protein_g),
+    carbs_g: Number(row.carbs_g),
+    fats_g: Number(row.fats_g),
+  }
+}
+
+export async function fetchCustomFoods(userId: string): Promise<CustomFood[]> {
+  const client = requireClient()
+  const { data, error } = await client
+    .from('custom_foods')
+    .select('*')
+    .eq('user_id', userId)
+    .order('name', { ascending: true })
+  if (error) throw error
+  return (data ?? []).map((r) => mapCustomFood(r as Record<string, unknown>))
+}
+
+export async function createCustomFood(
+  userId: string,
+  input: {
+    name: string
+    category?: string
+    serving_label: string
+    serving_grams?: number | null
+    calories: number
+    protein_g: number
+    carbs_g: number
+    fats_g: number
+  }
+): Promise<CustomFood> {
+  const client = requireClient()
+  const { data, error } = await client
+    .from('custom_foods')
+    .insert({
+      user_id: userId,
+      name: input.name.trim(),
+      category: input.category?.trim() || 'Custom',
+      serving_label: input.serving_label.trim() || '1 serving',
+      serving_grams: input.serving_grams ?? null,
+      calories: input.calories,
+      protein_g: input.protein_g,
+      carbs_g: input.carbs_g,
+      fats_g: input.fats_g,
+    })
+    .select('*')
+    .single()
+  if (error) throw error
+  return mapCustomFood(data as Record<string, unknown>)
+}
+
+export async function deleteCustomFood(userId: string, id: string): Promise<void> {
+  const client = requireClient()
+  const { error } = await client
+    .from('custom_foods')
+    .delete()
+    .eq('id', id)
+    .eq('user_id', userId)
+  if (error) throw error
+}
+
+/* =====================================================================
+ * DIET LOGS (date-bound meal entries)
+ * ===================================================================== */
+function mapDietLog(row: Record<string, unknown>): DietLog {
+  return {
+    ...(row as unknown as DietLog),
+    quantity: Number(row.quantity),
+    calories: Number(row.calories),
+    protein_g: Number(row.protein_g),
+    carbs_g: Number(row.carbs_g),
+    fats_g: Number(row.fats_g),
+    base_calories: Number(row.base_calories),
+    base_protein_g: Number(row.base_protein_g),
+    base_carbs_g: Number(row.base_carbs_g),
+    base_fats_g: Number(row.base_fats_g),
+  }
+}
+
+export async function fetchDietLogs(userId: string): Promise<DietLog[]> {
+  const client = requireClient()
+  const { data, error } = await client
+    .from('diet_logs')
+    .select('*')
+    .eq('user_id', userId)
+    .order('log_date', { ascending: false })
+    .order('created_at', { ascending: true })
+  if (error) throw error
+  return (data ?? []).map((r) => mapDietLog(r as Record<string, unknown>))
+}
+
+export async function createDietLog(
+  userId: string,
+  input: {
+    log_date: string
+    meal_type: MealType
+    food_name: string
+    serving_label: string
+    quantity: number
+    calories: number
+    protein_g: number
+    carbs_g: number
+    fats_g: number
+    base_calories: number
+    base_protein_g: number
+    base_carbs_g: number
+    base_fats_g: number
+    notes?: string | null
+  }
+): Promise<DietLog> {
+  const client = requireClient()
+  const { data, error } = await client
+    .from('diet_logs')
+    .insert({
+      user_id: userId,
+      log_date: input.log_date,
+      meal_type: input.meal_type,
+      food_name: input.food_name.trim(),
+      serving_label: input.serving_label,
+      quantity: input.quantity,
+      calories: input.calories,
+      protein_g: input.protein_g,
+      carbs_g: input.carbs_g,
+      fats_g: input.fats_g,
+      base_calories: input.base_calories,
+      base_protein_g: input.base_protein_g,
+      base_carbs_g: input.base_carbs_g,
+      base_fats_g: input.base_fats_g,
+      notes: input.notes?.trim() || null,
+    })
+    .select('*')
+    .single()
+  if (error) throw error
+  return mapDietLog(data as Record<string, unknown>)
+}
+
+export async function updateDietLog(
+  userId: string,
+  id: string,
+  patch: {
+    meal_type?: MealType
+    quantity: number
+    calories: number
+    protein_g: number
+    carbs_g: number
+    fats_g: number
+  }
+): Promise<DietLog> {
+  const client = requireClient()
+  const { data, error } = await client
+    .from('diet_logs')
+    .update(patch)
+    .eq('id', id)
+    .eq('user_id', userId)
+    .select('*')
+    .single()
+  if (error) throw error
+  return mapDietLog(data as Record<string, unknown>)
+}
+
+export async function deleteDietLog(userId: string, id: string): Promise<void> {
+  const client = requireClient()
+  const { error } = await client
+    .from('diet_logs')
+    .delete()
+    .eq('id', id)
+    .eq('user_id', userId)
+  if (error) throw error
+}
+
+/* =====================================================================
+ * SLEEP LOGS (date-bound sleep & recovery)
+ * ===================================================================== */
+function mapSleepLog(row: Record<string, unknown>): SleepLog {
+  return {
+    ...(row as unknown as SleepLog),
+    sleep_hours: row.sleep_hours === null ? null : Number(row.sleep_hours),
+    sleep_quality: row.sleep_quality === null ? null : Number(row.sleep_quality),
+    energy_level: row.energy_level === null ? null : Number(row.energy_level),
+    soreness_level: row.soreness_level === null ? null : Number(row.soreness_level),
+    recovery_index: row.recovery_index === null ? null : Number(row.recovery_index),
+  }
+}
+
+export async function fetchSleepLogs(userId: string): Promise<SleepLog[]> {
+  const client = requireClient()
+  const { data, error } = await client
+    .from('sleep_logs')
+    .select('*')
+    .eq('user_id', userId)
+    .order('log_date', { ascending: false })
+  if (error) throw error
+  return (data ?? []).map((r) => mapSleepLog(r as Record<string, unknown>))
+}
+
+export async function upsertSleepLog(
+  userId: string,
+  input: {
+    log_date: string
+    sleep_hours: number | null
+    sleep_quality: number | null
+    energy_level: number | null
+    soreness_level: number | null
+    recovery_index: number | null
+    notes?: string | null
+  }
+): Promise<SleepLog> {
+  const client = requireClient()
+  const { data, error } = await client
+    .from('sleep_logs')
+    .upsert(
+      {
+        user_id: userId,
+        log_date: input.log_date,
+        sleep_hours: input.sleep_hours,
+        sleep_quality: input.sleep_quality,
+        energy_level: input.energy_level,
+        soreness_level: input.soreness_level,
+        recovery_index: input.recovery_index,
+        notes: input.notes?.trim() || null,
+      },
+      { onConflict: 'user_id,log_date' }
+    )
+    .select('*')
+    .single()
+  if (error) throw error
+  return mapSleepLog(data as Record<string, unknown>)
+}
+
+export async function deleteSleepLog(userId: string, id: string): Promise<void> {
+  const client = requireClient()
+  const { error } = await client
+    .from('sleep_logs')
+    .delete()
+    .eq('id', id)
+    .eq('user_id', userId)
+  if (error) throw error
+}
+
+/* =====================================================================
+ * BODY METRICS (date-bound height, weight & BMI)
+ * ===================================================================== */
+function mapBodyMetric(row: Record<string, unknown>): BodyMetric {
+  return {
+    ...(row as unknown as BodyMetric),
+    height_cm: row.height_cm === null ? null : Number(row.height_cm),
+    weight_kg: Number(row.weight_kg),
+    bmi: row.bmi === null ? null : Number(row.bmi),
+  }
+}
+
+export async function fetchBodyMetrics(userId: string): Promise<BodyMetric[]> {
+  const client = requireClient()
+  const { data, error } = await client
+    .from('body_metrics')
+    .select('*')
+    .eq('user_id', userId)
+    .order('log_date', { ascending: false })
+  if (error) throw error
+  return (data ?? []).map((r) => mapBodyMetric(r as Record<string, unknown>))
+}
+
+export async function upsertBodyMetric(
+  userId: string,
+  input: {
+    log_date: string
+    height_cm: number | null
+    weight_kg: number
+    bmi: number | null
+    notes?: string | null
+  }
+): Promise<BodyMetric> {
+  const client = requireClient()
+  const { data, error } = await client
+    .from('body_metrics')
+    .upsert(
+      {
+        user_id: userId,
+        log_date: input.log_date,
+        height_cm: input.height_cm,
+        weight_kg: input.weight_kg,
+        bmi: input.bmi,
+        notes: input.notes?.trim() || null,
+      },
+      { onConflict: 'user_id,log_date' }
+    )
+    .select('*')
+    .single()
+  if (error) throw error
+  return mapBodyMetric(data as Record<string, unknown>)
+}
+
+export async function deleteBodyMetric(userId: string, id: string): Promise<void> {
+  const client = requireClient()
+  const { error } = await client
+    .from('body_metrics')
+    .delete()
+    .eq('id', id)
+    .eq('user_id', userId)
+  if (error) throw error
 }

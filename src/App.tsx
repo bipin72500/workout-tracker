@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AuthScreen } from './components/AuthScreen'
+import type { DayIndicators } from './components/DateNavigator'
 import { FinishSummaryModal } from './components/FinishSummaryModal'
 import { Layout } from './components/Layout'
 import { RestTimerBar } from './components/RestTimerBar'
@@ -9,6 +10,7 @@ import { AuthProvider, useAuth } from './contexts/AuthContext'
 import { ThemeProvider } from './contexts/ThemeContext'
 import { ToastProvider, useToast } from './contexts/ToastContext'
 import { useRestTimer } from './hooks/useRestTimer'
+import { getLocalDateKey, toIsoOnLocalDate } from './lib/dateUtils'
 import { getPreviousSetsForExercise } from './lib/progression'
 import { isSupabaseConfigured } from './lib/supabase'
 import {
@@ -19,48 +21,60 @@ import {
   removePendingWorkout,
   saveActiveDraft,
 } from './lib/syncQueue'
-import { formatWeight, toLocalDateKey } from './lib/units'
+import { formatWeight } from './lib/units'
 import { computeTrainingWeek } from './lib/weeklyAnalytics'
-import { HistoryPage } from './pages/HistoryPage'
-import { ProgressPage } from './pages/ProgressPage'
 import { RoutinesPage } from './pages/RoutinesPage'
 import { SettingsPage } from './pages/SettingsPage'
+import { TodayPage } from './pages/TodayPage'
+import { TrackPage } from './pages/TrackPage'
 import { WorkoutPage } from './pages/WorkoutPage'
 import {
   clearSampleData,
   createCustomExercise,
-  deleteBodyweightLog,
+  createCustomFood,
+  createDietLog,
+  deleteBodyMetric,
   deleteCustomExercise,
+  deleteDietLog,
   deleteRoutine,
+  deleteSleepLog,
   deleteWorkoutSession,
   duplicateRoutine,
+  fetchBodyMetrics,
   fetchBodyweightLogs,
   fetchCustomExercises,
+  fetchCustomFoods,
+  fetchDietLogs,
   fetchRecoveryLogs,
   fetchRoutines,
+  fetchSleepLogs,
   fetchWorkoutSessions,
   reorderRoutines,
   saveCompletedWorkoutDraft,
   saveRoutine,
   seedSampleData,
-  updateSessionNotesAndSets,
-  updateSingleSetLog,
-  upsertBodyweightLog,
+  updateDietLog,
+  upsertBodyMetric,
   upsertRecoveryLog,
+  upsertSleepLog,
   type SaveRoutineExerciseInput,
 } from './services/cloudApi'
 import type {
   ActiveExerciseDraft,
   ActiveSetDraft,
   ActiveWorkoutDraft,
+  BodyMetric,
   BodyweightLog,
   CustomExercise,
+  CustomFood,
+  DietLog,
   ExerciseTemplate,
   MuscleGroup,
   NavTab,
   RecoveryLog,
   Routine,
   SessionSummaryResult,
+  SleepLog,
   WorkoutSession,
 } from './types/database'
 
@@ -71,17 +85,23 @@ function AuthenticatedApp() {
   const userId = user!.id
   const unit = profile?.unit_pref ?? 'kg'
   const defaultRestSeconds = profile?.default_rest_seconds ?? 120
-  const splitStartDate = profile?.split_start_date ?? toLocalDateKey(new Date())
+  const splitStartDate = profile?.split_start_date ?? getLocalDateKey()
   const trainingBlockName = profile?.training_block_name ?? 'Block 1'
   const heightCm = profile?.height_cm ?? null
 
-  const [activeTab, setActiveTab] = useState<NavTab>('workout')
+  // Always open on Today's live local date
+  const [selectedDate, setSelectedDate] = useState<string>(() => getLocalDateKey())
+  const [activeTab, setActiveTab] = useState<NavTab>('today')
   const [loadingData, setLoadingData] = useState(true)
   const [dataError, setDataError] = useState<string | null>(null)
 
   const [routines, setRoutines] = useState<Routine[]>([])
   const [customExercises, setCustomExercises] = useState<CustomExercise[]>([])
+  const [customFoods, setCustomFoods] = useState<CustomFood[]>([])
   const [sessions, setSessions] = useState<WorkoutSession[]>([])
+  const [dietLogs, setDietLogs] = useState<DietLog[]>([])
+  const [sleepLogs, setSleepLogs] = useState<SleepLog[]>([])
+  const [bodyMetrics, setBodyMetrics] = useState<BodyMetric[]>([])
   const [bodyweightLogs, setBodyweightLogs] = useState<BodyweightLog[]>([])
   const [recoveryLogs, setRecoveryLogs] = useState<RecoveryLog[]>([])
 
@@ -104,16 +124,24 @@ function AuthenticatedApp() {
   const refreshAllCloudData = useCallback(async () => {
     setDataError(null)
     try {
-      const [r, c, s, b, rec] = await Promise.all([
+      const [r, c, cf, s, dl, sl, bm, b, rec] = await Promise.all([
         fetchRoutines(userId),
         fetchCustomExercises(userId),
+        fetchCustomFoods(userId),
         fetchWorkoutSessions(userId),
+        fetchDietLogs(userId),
+        fetchSleepLogs(userId),
+        fetchBodyMetrics(userId),
         fetchBodyweightLogs(userId),
         fetchRecoveryLogs(userId),
       ])
       setRoutines(r)
       setCustomExercises(c)
+      setCustomFoods(cf)
       setSessions(s)
+      setDietLogs(dl)
+      setSleepLogs(sl)
+      setBodyMetrics(bm)
       setBodyweightLogs(b)
       setRecoveryLogs(rec)
     } catch (err) {
@@ -131,7 +159,41 @@ function AuthenticatedApp() {
     void refreshAllCloudData()
   }, [refreshAllCloudData])
 
-  // Persist active workout draft strictly in memory + sessionStorage during workout
+  // Subtle dot indicators for Month Calendar & horizontal Week Strip across all 4 pillars
+  const indicatorsByDate = useMemo(() => {
+    const map = new Map<string, DayIndicators>()
+    const mark = (date: string, field: keyof DayIndicators) => {
+      const cur = map.get(date) ?? {}
+      cur[field] = true
+      map.set(date, cur)
+    }
+    for (const s of sessions) mark(getLocalDateKey(s.started_at), 'workout')
+    for (const d of dietLogs) mark(d.log_date, 'diet')
+    for (const sl of sleepLogs) mark(sl.log_date, 'sleep')
+    for (const r of recoveryLogs) mark(r.logged_date, 'sleep')
+    for (const m of bodyMetrics) mark(m.log_date, 'body')
+    for (const b of bodyweightLogs) mark(b.logged_date, 'body')
+    return map
+  }, [sessions, dietLogs, sleepLogs, recoveryLogs, bodyMetrics, bodyweightLogs])
+
+  // Date-bound slices for TodayPage
+  const sessionsForDate = useMemo(
+    () => sessions.filter((s) => getLocalDateKey(s.started_at) === selectedDate),
+    [sessions, selectedDate]
+  )
+  const dietLogsForDate = useMemo(
+    () => dietLogs.filter((d) => d.log_date === selectedDate),
+    [dietLogs, selectedDate]
+  )
+  const sleepLogForDate = useMemo(
+    () => sleepLogs.find((s) => s.log_date === selectedDate) ?? null,
+    [sleepLogs, selectedDate]
+  )
+  const bodyMetricForDate = useMemo(
+    () => bodyMetrics.find((m) => m.log_date === selectedDate) ?? null,
+    [bodyMetrics, selectedDate]
+  )
+
   const handleChangeDraft = useCallback(
     (draft: ActiveWorkoutDraft | null) => {
       setActiveDraft(draft)
@@ -144,7 +206,6 @@ function AuthenticatedApp() {
     [userId]
   )
 
-  // Flush queued workouts when reconnecting
   const flushSyncQueue = useCallback(async () => {
     const queue = loadPendingSyncQueue(userId)
     if (queue.length === 0) return
@@ -156,7 +217,6 @@ function AuthenticatedApp() {
         removePendingWorkout(userId, draft.sessionId)
         synced += 1
       } catch {
-        // leave remaining items queued
         break
       }
     }
@@ -182,7 +242,7 @@ function AuthenticatedApp() {
     }
   }, [flushSyncQueue])
 
-  // Start routine, empty session, or single exercise — ZERO AUTO-FILL (all new inputs start strictly blank)
+  // Start routine, empty session, or single exercise bound strictly to selectedDate — ZERO AUTO-FILL
   const handleStartRoutine = useCallback(
     (routine: Routine | null, initialExercise?: ExerciseTemplate) => {
       const buildDraftExercise = (spec: {
@@ -271,13 +331,13 @@ function AuthenticatedApp() {
         ]
       }
 
-      const startedAt = new Date().toISOString()
-      const trainingWeek = computeTrainingWeek(startedAt, splitStartDate)
+      const startedAt = toIsoOnLocalDate(selectedDate)
+      const trainingWeek = computeTrainingWeek(selectedDate, splitStartDate)
 
       const draft: ActiveWorkoutDraft = {
         sessionId: `draft_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
         routine_id: routine?.id ?? null,
-        routine_name: routine?.name ?? (initialExercise ? initialExercise.name : 'Today’s Session'),
+        routine_name: routine?.name ?? (initialExercise ? initialExercise.name : 'Workout Session'),
         started_at: startedAt,
         notes: '',
         training_block_name: trainingBlockName,
@@ -285,59 +345,12 @@ function AuthenticatedApp() {
         block_start_date: splitStartDate,
         exercises,
         pendingSync: false,
-        lastModifiedAt: startedAt,
+        lastModifiedAt: new Date().toISOString(),
       }
       handleChangeDraft(draft)
       setActiveTab('workout')
     },
-    [sessions, defaultRestSeconds, splitStartDate, trainingBlockName, handleChangeDraft]
-  )
-
-  // Optimistic inline edit for any logged set in History with automatic rollback on network error
-  const handleInlineEditSet = useCallback(
-    async (
-      sessionId: string,
-      setId: string,
-      patch: { weight_kg: number; reps: number; rir: number | null }
-    ) => {
-      const previousSessions = sessions
-      let nextVolumeKg = 0
-
-      const optimisticSessions = sessions.map((session) => {
-        if (session.id !== sessionId) return session
-        let volume = 0
-        const updatedExercises = (session.exercises ?? []).map((ex) => ({
-          ...ex,
-          sets: (ex.sets ?? []).map((s) => {
-            const nextSet = s.id === setId ? { ...s, ...patch } : s
-            if (nextSet.completed && nextSet.set_type !== 'warmup') {
-              volume += nextSet.weight_kg * nextSet.reps
-            }
-            return nextSet
-          }),
-        }))
-        nextVolumeKg = Math.round(volume * 100) / 100
-        return {
-          ...session,
-          total_volume_kg: nextVolumeKg,
-          exercises: updatedExercises,
-        }
-      })
-
-      setSessions(optimisticSessions)
-      try {
-        await updateSingleSetLog(userId, setId, sessionId, patch, nextVolumeKg)
-        showToast('Saved to cloud', 'success', 1600)
-      } catch (err) {
-        setSessions(previousSessions)
-        showToast(
-          err instanceof Error ? `Reverted — ${err.message}` : 'Sync failed — change reverted.',
-          'error',
-          3800
-        )
-      }
-    },
-    [sessions, userId, showToast]
+    [sessions, defaultRestSeconds, selectedDate, splitStartDate, trainingBlockName, handleChangeDraft]
   )
 
   const handleFinishWorkout = async () => {
@@ -345,7 +358,7 @@ function AuthenticatedApp() {
     setFinishing(true)
     const durationSeconds = Math.max(
       1,
-      Math.floor((Date.now() - new Date(activeDraft.started_at).getTime()) / 1000)
+      Math.floor((Date.now() - new Date(activeDraft.lastModifiedAt || activeDraft.started_at).getTime()) / 1000)
     )
 
     let totalVolumeKg = 0
@@ -384,7 +397,7 @@ function AuthenticatedApp() {
 
       if (workingDone.length > 0 && workingDone.every((s) => s.reps >= ex.target_rep_max)) {
         progressionWins.push(
-          `${ex.exercise_name}: Ready to add +${formatWeight(ex.weight_increment_kg, unit, true)} next session!`
+          `${ex.exercise_name}: Ready to add +${formatWeight(ex.weight_increment_kg, unit, true)} next session.`
         )
       }
     }
@@ -394,7 +407,6 @@ function AuthenticatedApp() {
       await saveCompletedWorkoutDraft(userId, activeDraft)
       await refreshAllCloudData()
     } catch {
-      // Weak gym signal: queue safely in sessionStorage until reconnect
       enqueuePendingWorkout(userId, activeDraft)
       setPendingQueue(loadPendingSyncQueue(userId))
       savedOfflineQueued = true
@@ -465,9 +477,7 @@ function AuthenticatedApp() {
           role="alert"
         >
           <p className="font-semibold">Cloud database notice</p>
-          <p className="mt-1 text-xs leading-relaxed opacity-90">
-            {dataError}
-          </p>
+          <p className="mt-1 text-xs leading-relaxed opacity-90">{dataError}</p>
           <button
             type="button"
             onClick={() => void refreshAllCloudData()}
@@ -483,6 +493,69 @@ function AuthenticatedApp() {
         <PageSkeleton />
       ) : (
         <>
+          {activeTab === 'today' && (
+            <TodayPage
+              selectedDate={selectedDate}
+              onSelectDate={setSelectedDate}
+              indicatorsByDate={indicatorsByDate}
+              profile={profile}
+              unit={unit}
+              splitStartDate={splitStartDate}
+              trainingBlockName={trainingBlockName}
+              routines={routines}
+              activeDraft={activeDraft}
+              sessionsForDate={sessionsForDate}
+              dietLogsForDate={dietLogsForDate}
+              customFoods={customFoods}
+              sleepLogForDate={sleepLogForDate}
+              bodyMetricForDate={bodyMetricForDate}
+              onOpenWorkout={(routine) => {
+                if (routine) handleStartRoutine(routine)
+                else setActiveTab('workout')
+              }}
+              onResumeActiveWorkout={() => setActiveTab('workout')}
+              onAddDietLog={async (input) => {
+                const created = await createDietLog(userId, input)
+                setDietLogs((prev) => [...prev, created])
+              }}
+              onUpdateDietLog={async (id, patch) => {
+                const updated = await updateDietLog(userId, id, patch)
+                setDietLogs((prev) => prev.map((d) => (d.id === id ? updated : d)))
+              }}
+              onDeleteDietLog={async (id) => {
+                await deleteDietLog(userId, id)
+                setDietLogs((prev) => prev.filter((d) => d.id !== id))
+              }}
+              onCreateCustomFood={async (input) => {
+                const created = await createCustomFood(userId, input)
+                setCustomFoods((prev) => [...prev, created].sort((a, b) => a.name.localeCompare(b.name)))
+                return created
+              }}
+              onSaveSleepLog={async (input) => {
+                const saved = await upsertSleepLog(userId, input)
+                setSleepLogs((prev) => {
+                  const rest = prev.filter((s) => s.log_date !== saved.log_date)
+                  return [saved, ...rest].sort((a, b) => b.log_date.localeCompare(a.log_date))
+                })
+              }}
+              onDeleteSleepLog={async (id) => {
+                await deleteSleepLog(userId, id)
+                setSleepLogs((prev) => prev.filter((s) => s.id !== id))
+              }}
+              onSaveBodyMetric={async (input) => {
+                const saved = await upsertBodyMetric(userId, input)
+                setBodyMetrics((prev) => {
+                  const rest = prev.filter((m) => m.log_date !== saved.log_date)
+                  return [saved, ...rest].sort((a, b) => b.log_date.localeCompare(a.log_date))
+                })
+              }}
+              onDeleteBodyMetric={async (id) => {
+                await deleteBodyMetric(userId, id)
+                setBodyMetrics((prev) => prev.filter((m) => m.id !== id))
+              }}
+            />
+          )}
+
           {activeTab === 'workout' && (
             <WorkoutPage
               routines={routines}
@@ -555,40 +628,44 @@ function AuthenticatedApp() {
             />
           )}
 
-          {activeTab === 'progress' && (
-            <ProgressPage
+          {activeTab === 'track' && (
+            <TrackPage
               sessions={sessions}
+              routines={routines}
+              customExercises={customExercises}
+              customFoods={customFoods}
+              dietLogs={dietLogs}
+              sleepLogs={sleepLogs}
               recoveryLogs={recoveryLogs}
+              bodyMetrics={bodyMetrics}
               bodyweightLogs={bodyweightLogs}
+              profileHeightCm={heightCm}
+              macroTargets={{
+                calories: profile?.daily_calories_target,
+                protein_g: profile?.daily_protein_target_g,
+              }}
               blockStartDate={splitStartDate}
               trainingBlockName={trainingBlockName}
               unit={unit}
-              onAddBodyweight={async (input) => {
-                await upsertBodyweightLog(userId, input)
-                setBodyweightLogs(await fetchBodyweightLogs(userId))
+              onJumpToDate={(dateKey) => {
+                setSelectedDate(dateKey)
+                setActiveTab('today')
               }}
-              onDeleteBodyweight={async (id) => {
-                await deleteBodyweightLog(userId, id)
-                setBodyweightLogs((prev) => prev.filter((b) => b.id !== id))
+              onDeleteSession={async (id) => {
+                await deleteWorkoutSession(userId, id)
+                setSessions((prev) => prev.filter((s) => s.id !== id))
               }}
-            />
-          )}
-
-          {activeTab === 'history' && (
-            <HistoryPage
-              sessions={sessions}
-              blockStartDate={splitStartDate}
-              unit={unit}
-              onInlineEditSet={handleInlineEditSet}
-              onUpdateSessionNotes={async (session, notes) => {
-                await updateSessionNotesAndSets(userId, session, notes, {})
-                setSessions((prev) =>
-                  prev.map((s) => (s.id === session.id ? { ...s, notes: notes.trim() || null } : s))
-                )
+              onDeleteDietLog={async (id) => {
+                await deleteDietLog(userId, id)
+                setDietLogs((prev) => prev.filter((d) => d.id !== id))
               }}
-              onDeleteSession={async (sessionId) => {
-                await deleteWorkoutSession(userId, sessionId)
-                setSessions((prev) => prev.filter((s) => s.id !== sessionId))
+              onDeleteSleepLog={async (id) => {
+                await deleteSleepLog(userId, id)
+                setSleepLogs((prev) => prev.filter((s) => s.id !== id))
+              }}
+              onDeleteBodyMetric={async (id) => {
+                await deleteBodyMetric(userId, id)
+                setBodyMetrics((prev) => prev.filter((m) => m.id !== id))
               }}
             />
           )}
@@ -597,7 +674,11 @@ function AuthenticatedApp() {
             <SettingsPage
               routines={routines}
               customExercises={customExercises}
+              customFoods={customFoods}
               sessions={sessions}
+              dietLogs={dietLogs}
+              sleepLogs={sleepLogs}
+              bodyMetrics={bodyMetrics}
               bodyweightLogs={bodyweightLogs}
               recoveryLogs={recoveryLogs}
               onSeedSampleData={async () => {
@@ -628,7 +709,7 @@ function AuthenticatedApp() {
         onClose={() => setSummaryModal(null)}
         onViewHistory={() => {
           setSummaryModal(null)
-          setActiveTab('history')
+          setActiveTab('track')
         }}
       />
     </Layout>

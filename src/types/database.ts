@@ -57,11 +57,17 @@ export function normalizeMuscleGroup(group: string): MuscleGroup {
 
 export type SetType = 'warmup' | 'working' | 'drop'
 
-export type NavTab = 'workout' | 'routines' | 'progress' | 'history' | 'settings'
+export type NavTab = 'today' | 'workout' | 'routines' | 'track' | 'settings'
 
 export type Timeframe = '1M' | '3M' | '6M' | 'All'
 
+export type DiaryTimeframe = '7D' | '1M' | '3M' | 'All'
+
 export type WeeklyTimeframe = '4W' | '8W' | '12W' | 'All'
+
+export type MealType = 'Breakfast' | 'Lunch' | 'Dinner' | 'Snack'
+
+export const MEAL_TYPES: MealType[] = ['Breakfast', 'Lunch', 'Dinner', 'Snack']
 
 export interface Profile {
   id: string
@@ -74,6 +80,10 @@ export interface Profile {
   split_start_date?: string | null
   training_block_name?: string | null
   height_cm?: number | null
+  daily_calories_target?: number | null
+  daily_protein_target_g?: number | null
+  daily_carbs_target_g?: number | null
+  daily_fats_target_g?: number | null
   created_at: string
   updated_at: string
 }
@@ -198,6 +208,67 @@ export interface RecoveryLog {
   bodyweight_kg: number | null
   notes: string | null
   is_sample: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface CustomFood {
+  id: string
+  user_id: string
+  name: string
+  category: string
+  serving_label: string
+  serving_grams: number | null
+  calories: number
+  protein_g: number
+  carbs_g: number
+  fats_g: number
+  created_at: string
+}
+
+export interface DietLog {
+  id: string
+  user_id: string
+  log_date: string
+  meal_type: MealType
+  food_name: string
+  serving_label: string
+  quantity: number
+  calories: number
+  protein_g: number
+  carbs_g: number
+  fats_g: number
+  base_calories: number
+  base_protein_g: number
+  base_carbs_g: number
+  base_fats_g: number
+  notes: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface SleepLog {
+  id: string
+  user_id: string
+  log_date: string
+  sleep_hours: number | null
+  sleep_quality: number | null
+  energy_level: number | null
+  soreness_level: number | null
+  recovery_index: number | null
+  notes: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface BodyMetric {
+  id: string
+  user_id: string
+  log_date: string
+  height_cm: number | null
+  weight_kg: number
+  bmi: number | null
+  notes: string | null
   created_at: string
   updated_at: string
 }

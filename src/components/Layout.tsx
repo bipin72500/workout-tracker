@@ -1,10 +1,10 @@
 import { type ReactNode } from 'react'
 import {
   BarChart3,
+  CalendarDays,
   CloudCheck,
   CloudOff,
   Dumbbell,
-  History,
   Layers,
   Moon,
   RefreshCw,
@@ -25,10 +25,10 @@ interface LayoutProps {
 }
 
 const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: typeof Dumbbell }> = [
+  { id: 'today', label: 'Today', icon: CalendarDays },
   { id: 'workout', label: 'Workout', icon: Dumbbell },
-  { id: 'routines', label: 'Routines', icon: Layers },
-  { id: 'progress', label: 'Progress', icon: BarChart3 },
-  { id: 'history', label: 'History', icon: History },
+  { id: 'routines', label: 'Splits', icon: Layers },
+  { id: 'track', label: 'Track', icon: BarChart3 },
   { id: 'settings', label: 'Settings', icon: Settings },
 ]
 
