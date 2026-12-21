@@ -61,6 +61,8 @@ export type NavTab = 'workout' | 'routines' | 'progress' | 'history' | 'settings
 
 export type Timeframe = '1M' | '3M' | '6M' | 'All'
 
+export type WeeklyTimeframe = '4W' | '8W' | '12W' | 'All'
+
 export interface Profile {
   id: string
   email: string | null
@@ -69,6 +71,9 @@ export interface Profile {
   default_rest_seconds: number
   rest_sound_enabled: boolean
   rest_vibrate_enabled: boolean
+  split_start_date?: string | null
+  training_block_name?: string | null
+  height_cm?: number | null
   created_at: string
   updated_at: string
 }
@@ -164,6 +169,9 @@ export interface WorkoutSession {
   pr_count: number
   notes: string | null
   is_sample: boolean
+  training_block_name?: string | null
+  training_week?: number | null
+  block_start_date?: string | null
   created_at: string
   exercises?: ExerciseLog[]
 }
@@ -176,6 +184,22 @@ export interface BodyweightLog {
   notes: string | null
   is_sample: boolean
   created_at: string
+}
+
+export interface RecoveryLog {
+  id: string
+  user_id: string
+  session_id: string | null
+  logged_date: string
+  sleep_hours: number | null
+  sleep_quality: number | null
+  energy_level: number | null
+  soreness_level: number | null
+  bodyweight_kg: number | null
+  notes: string | null
+  is_sample: boolean
+  created_at: string
+  updated_at: string
 }
 
 export interface ExerciseTemplate {
@@ -230,6 +254,9 @@ export interface ActiveWorkoutDraft {
   routine_name: string
   started_at: string
   notes: string
+  training_block_name?: string | null
+  training_week?: number | null
+  block_start_date?: string | null
   exercises: ActiveExerciseDraft[]
   pendingSync: boolean
   lastModifiedAt: string

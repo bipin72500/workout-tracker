@@ -12,7 +12,8 @@ import {
 import { ExercisePickerModal } from '../components/ExercisePickerModal'
 import { Modal } from '../components/ui/Modal'
 import { useToast } from '../contexts/ToastContext'
-import { formatIncrement } from '../lib/units'
+import { formatIncrement, toLocalDateKey } from '../lib/units'
+import { computeTrainingWeek } from '../lib/weeklyAnalytics'
 import type { SaveRoutineExerciseInput } from '../services/cloudApi'
 import {
   MUSCLE_GROUPS,
@@ -29,6 +30,9 @@ interface RoutinesPageProps {
   customExercises: CustomExercise[]
   unit: UnitPref
   defaultRestSeconds: number
+  splitStartDate: string
+  trainingBlockName: string
+  onStartNewBlock: (name: string, startDate: string) => Promise<void>
   onSaveRoutine: (input: {
     id?: string
     name: string
@@ -61,6 +65,9 @@ export function RoutinesPage({
   customExercises,
   unit,
   defaultRestSeconds,
+  splitStartDate,
+  trainingBlockName,
+  onStartNewBlock,
   onSaveRoutine,
   onDuplicateRoutine,
   onReorderRoutines,
@@ -73,6 +80,11 @@ export function RoutinesPage({
   const [editorOpen, setEditorOpen] = useState(false)
   const [pickerOpen, setPickerOpen] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [blockModalOpen, setBlockModalOpen] = useState(false)
+  const [blockNameDraft, setBlockNameDraft] = useState(trainingBlockName)
+  const [blockDateDraft, setBlockDateDraft] = useState(splitStartDate)
+  const [savingBlock, setSavingBlock] = useState(false)
+  const currentWeek = computeTrainingWeek(new Date().toISOString(), splitStartDate)
 
   // Editor state
   const [editingId, setEditingId] = useState<string | undefined>(undefined)
@@ -208,16 +220,16 @@ export function RoutinesPage({
     <div className="space-y-5">
       <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight">Routines &amp; Splits</h1>
+          <h1 className="text-2xl font-bold tracking-tight">Splits &amp; Blocks</h1>
           <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>
-            Configure target rep ranges, RIR, increments, rest timers, and form cues.
+            Day names &amp; exercise order only — workout inputs always start blank.
           </p>
         </div>
         <div className="flex gap-2">
           <button
             type="button"
             onClick={() => openNew(true)}
-            className="min-h-[44px] rounded-xl border px-3.5 text-sm font-semibold transition hover:opacity-85"
+            className="min-h-[44px] rounded-xl border px-3.5 text-sm font-semibold transition-opacity hover:opacity-85"
             style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
           >
             + Rest Day
@@ -225,14 +237,123 @@ export function RoutinesPage({
           <button
             type="button"
             onClick={() => openNew(false)}
-            className="flex min-h-[44px] items-center gap-1.5 rounded-xl px-4 text-sm font-semibold text-white transition active:scale-[0.98]"
+            className="flex min-h-[44px] items-center gap-1.5 rounded-xl px-4 text-sm font-semibold text-white transition-transform active:scale-[0.98]"
             style={{ backgroundColor: 'var(--accent-emerald)' }}
           >
             <Plus className="h-4 w-4" aria-hidden="true" />
-            New Routine
+            New Split Day
           </button>
         </div>
       </header>
+
+      {/* Active Training Block / Cycle */}
+      <section className="surface-card flex flex-wrap items-center justify-between gap-3 px-4 py-3.5">
+        <div>
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-semibold">{trainingBlockName}</span>
+            <span
+              className="tabular-nums rounded-full px-2 py-0.5 text-[11px] font-medium"
+              style={{
+                backgroundColor: 'var(--accent-emerald-soft)',
+                color: 'var(--accent-emerald-text)',
+              }}
+            >
+              Week {currentWeek}
+            </span>
+          </div>
+          <p className="tabular-nums mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
+            Started {splitStartDate} · sessions auto-tag to their training week
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            setBlockNameDraft(trainingBlockName)
+            setBlockDateDraft(splitStartDate)
+            setBlockModalOpen(true)
+          }}
+          className="min-h-[40px] rounded-xl border px-3.5 text-xs font-medium transition-colors hover:border-[var(--border-strong)]"
+          style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
+        >
+          Manage Block / New Cycle
+        </button>
+      </section>
+
+      <Modal
+        open={blockModalOpen}
+        onClose={() => setBlockModalOpen(false)}
+        title="Training Block / Cycle"
+        subtitle="Set your split start date or start a fresh Week 1 cycle."
+        maxWidthClass="max-w-sm"
+      >
+        <div className="space-y-4">
+          <label className="block">
+            <span className="mb-1 block text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
+              Block Name
+            </span>
+            <input
+              type="text"
+              value={blockNameDraft}
+              onChange={(e) => setBlockNameDraft(e.target.value)}
+              placeholder="e.g., Block 2 — Hypertrophy"
+              className="min-h-[44px] w-full rounded-xl border px-3 text-sm"
+              style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+            />
+          </label>
+          <label className="block">
+            <span className="mb-1 block text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
+              Week 1 Start Date
+            </span>
+            <input
+              type="date"
+              value={blockDateDraft}
+              onChange={(e) => setBlockDateDraft(e.target.value)}
+              className="tabular-nums min-h-[44px] w-full rounded-xl border px-3 text-sm"
+              style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+            />
+          </label>
+          <div className="flex flex-col gap-2 pt-1">
+            <button
+              type="button"
+              disabled={savingBlock}
+              onClick={async () => {
+                setSavingBlock(true)
+                try {
+                  await onStartNewBlock(blockNameDraft.trim() || 'Block 1', blockDateDraft || toLocalDateKey(new Date()))
+                  setBlockModalOpen(false)
+                } finally {
+                  setSavingBlock(false)
+                }
+              }}
+              className="min-h-[44px] w-full rounded-xl text-sm font-semibold text-white disabled:opacity-60"
+              style={{ backgroundColor: 'var(--accent-emerald)' }}
+            >
+              {savingBlock ? 'Saving...' : 'Save Block Settings'}
+            </button>
+            <button
+              type="button"
+              disabled={savingBlock}
+              onClick={async () => {
+                setSavingBlock(true)
+                try {
+                  const today = toLocalDateKey(new Date())
+                  const nextNum = /\d+/.exec(trainingBlockName)
+                    ? `Block ${Number(/\d+/.exec(trainingBlockName)![0]) + 1}`
+                    : `${trainingBlockName} (New)`
+                  await onStartNewBlock(nextNum, today)
+                  setBlockModalOpen(false)
+                } finally {
+                  setSavingBlock(false)
+                }
+              }}
+              className="min-h-[44px] w-full rounded-xl border text-xs font-medium disabled:opacity-60"
+              style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
+            >
+              Start Fresh Week 1 Today
+            </button>
+          </div>
+        </div>
+      </Modal>
 
       {routines.length === 0 ? (
         <div className="surface-card p-8 text-center">

@@ -19,6 +19,7 @@ import { exportBackupJson, exportLogsCsv } from '../lib/exportUtils'
 import type {
   BodyweightLog,
   CustomExercise,
+  RecoveryLog,
   Routine,
   UnitPref,
   WorkoutSession,
@@ -29,6 +30,7 @@ interface SettingsPageProps {
   customExercises: CustomExercise[]
   sessions: WorkoutSession[]
   bodyweightLogs: BodyweightLog[]
+  recoveryLogs: RecoveryLog[]
   onSeedSampleData: () => Promise<void>
   onClearSampleData: () => Promise<void>
 }
@@ -38,6 +40,7 @@ export function SettingsPage({
   customExercises,
   sessions,
   bodyweightLogs,
+  recoveryLogs,
   onSeedSampleData,
   onClearSampleData,
 }: SettingsPageProps) {
@@ -46,6 +49,9 @@ export function SettingsPage({
   const { showToast } = useToast()
 
   const [displayName, setDisplayName] = useState(profile?.display_name ?? '')
+  const [heightInput, setHeightInput] = useState(
+    profile?.height_cm != null ? String(profile.height_cm) : ''
+  )
   const [savingName, setSavingName] = useState(false)
   const [seeding, setSeeding] = useState(false)
   const [clearing, setClearing] = useState(false)
@@ -54,15 +60,25 @@ export function SettingsPage({
   const sampleCount =
     sessions.filter((s) => s.is_sample).length +
     routines.filter((r) => r.is_sample).length +
-    bodyweightLogs.filter((b) => b.is_sample).length
+    bodyweightLogs.filter((b) => b.is_sample).length +
+    recoveryLogs.filter((r) => r.is_sample).length
 
   const handleSaveName = async () => {
     setSavingName(true)
     try {
-      await patchProfile({ display_name: displayName.trim() || 'Athlete' })
-      showToast('Display name saved', 'success')
+      const parsedHeight = heightInput.trim() === '' ? null : Number(heightInput)
+      if (parsedHeight !== null && (!Number.isFinite(parsedHeight) || parsedHeight < 80 || parsedHeight > 260)) {
+        showToast('Height must be between 80 and 260 cm.', 'info')
+        setSavingName(false)
+        return
+      }
+      await patchProfile({
+        display_name: displayName.trim() || 'Athlete',
+        height_cm: parsedHeight,
+      })
+      showToast('Profile saved', 'success')
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Failed to save name.', 'error')
+      showToast(err instanceof Error ? err.message : 'Failed to save profile.', 'error')
     } finally {
       setSavingName(false)
     }
@@ -130,24 +146,37 @@ export function SettingsPage({
           Signed in as <strong style={{ color: 'var(--text-primary)' }}>{user?.email}</strong>
         </div>
 
-        <div className="flex flex-col gap-2 sm:flex-row">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
           <input
             type="text"
             value={displayName}
             onChange={(e) => setDisplayName(e.target.value)}
             placeholder="Your display name"
             aria-label="Display name"
-            className="min-h-[44px] flex-1 rounded-xl border px-3.5 text-sm"
+            className="min-h-[44px] rounded-xl border px-3.5 text-sm sm:col-span-6"
+            style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+          />
+          <input
+            type="number"
+            inputMode="decimal"
+            min={80}
+            max={260}
+            step="0.5"
+            value={heightInput}
+            onChange={(e) => setHeightInput(e.target.value)}
+            placeholder="Height cm (BMI)"
+            aria-label="Height in centimeters for optional BMI calculation"
+            className="tabular-nums min-h-[44px] rounded-xl border px-3.5 text-sm sm:col-span-3"
             style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
           />
           <button
             type="button"
             disabled={savingName}
-            onClick={handleSaveName}
-            className="min-h-[44px] rounded-xl px-5 text-sm font-semibold text-white disabled:opacity-60"
+            onClick={() => void handleSaveName()}
+            className="min-h-[44px] rounded-xl px-5 text-sm font-semibold text-white disabled:opacity-60 sm:col-span-3"
             style={{ backgroundColor: 'var(--accent-emerald)' }}
           >
-            {savingName ? 'Saving...' : 'Save Name'}
+            {savingName ? 'Saving...' : 'Save'}
           </button>
         </div>
       </section>
@@ -318,7 +347,7 @@ export function SettingsPage({
           <button
             type="button"
             onClick={() => {
-              exportBackupJson({ unit, routines, customExercises, sessions, bodyweightLogs })
+              exportBackupJson({ unit, routines, customExercises, sessions, bodyweightLogs, recoveryLogs })
               showToast('JSON backup downloaded', 'success')
             }}
             className="flex min-h-[46px] items-center justify-center gap-2 rounded-xl border px-4 text-sm font-semibold transition hover:opacity-85"

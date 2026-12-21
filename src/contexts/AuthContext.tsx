@@ -17,7 +17,14 @@ interface AuthContextValue {
     patch: Partial<
       Pick<
         Profile,
-        'display_name' | 'unit_pref' | 'default_rest_seconds' | 'rest_sound_enabled' | 'rest_vibrate_enabled'
+        | 'display_name'
+        | 'unit_pref'
+        | 'default_rest_seconds'
+        | 'rest_sound_enabled'
+        | 'rest_vibrate_enabled'
+        | 'split_start_date'
+        | 'training_block_name'
+        | 'height_cm'
       >
     >
   ) => Promise<void>

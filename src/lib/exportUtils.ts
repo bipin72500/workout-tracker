@@ -1,6 +1,7 @@
 import type {
   BodyweightLog,
   CustomExercise,
+  RecoveryLog,
   Routine,
   UnitPref,
   WorkoutSession,
@@ -33,6 +34,7 @@ export function exportBackupJson(payload: {
   customExercises: CustomExercise[]
   sessions: WorkoutSession[]
   bodyweightLogs: BodyweightLog[]
+  recoveryLogs?: RecoveryLog[]
 }): void {
   const dateStamp = new Date().toISOString().slice(0, 10)
   const data = {

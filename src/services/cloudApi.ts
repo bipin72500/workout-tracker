@@ -7,6 +7,7 @@ import type {
   ExerciseLog,
   MuscleGroup,
   Profile,
+  RecoveryLog,
   Routine,
   RoutineExercise,
   SetLog,
@@ -55,7 +56,19 @@ export async function fetchOrCreateProfile(userId: string, email: string | null)
 
 export async function updateProfile(
   userId: string,
-  patch: Partial<Pick<Profile, 'display_name' | 'unit_pref' | 'default_rest_seconds' | 'rest_sound_enabled' | 'rest_vibrate_enabled'>>
+  patch: Partial<
+    Pick<
+      Profile,
+      | 'display_name'
+      | 'unit_pref'
+      | 'default_rest_seconds'
+      | 'rest_sound_enabled'
+      | 'rest_vibrate_enabled'
+      | 'split_start_date'
+      | 'training_block_name'
+      | 'height_cm'
+    >
+  >
 ): Promise<Profile> {
   const client = requireClient()
   const { data, error } = await client
@@ -392,6 +405,9 @@ export async function saveCompletedWorkoutDraft(
       pr_count: prCount,
       notes: draft.notes.trim() || null,
       is_sample: false,
+      training_block_name: draft.training_block_name ?? null,
+      training_week: draft.training_week ?? null,
+      block_start_date: draft.block_start_date ?? null,
     })
     .select('*')
     .single()
@@ -747,11 +763,88 @@ export async function seedSampleData(userId: string): Promise<void> {
   if (bwErr) throw bwErr
 }
 
+/* =====================================================================
+ * RECOVERY BIODATA LOGS (optional pre-session check-ins)
+ * ===================================================================== */
+export async function fetchRecoveryLogs(userId: string): Promise<RecoveryLog[]> {
+  const client = requireClient()
+  const { data, error } = await client
+    .from('recovery_logs')
+    .select('*')
+    .eq('user_id', userId)
+    .order('logged_date', { ascending: false })
+  if (error) throw error
+  return ((data ?? []) as RecoveryLog[]).map((row) => ({
+    ...row,
+    sleep_hours: row.sleep_hours === null ? null : Number(row.sleep_hours),
+    sleep_quality: row.sleep_quality === null ? null : Number(row.sleep_quality),
+    energy_level: row.energy_level === null ? null : Number(row.energy_level),
+    soreness_level: row.soreness_level === null ? null : Number(row.soreness_level),
+    bodyweight_kg: row.bodyweight_kg === null ? null : Number(row.bodyweight_kg),
+  }))
+}
+
+export async function upsertRecoveryLog(
+  userId: string,
+  input: {
+    logged_date: string
+    session_id?: string | null
+    sleep_hours: number | null
+    sleep_quality: number | null
+    energy_level: number | null
+    soreness_level: number | null
+    bodyweight_kg: number | null
+    notes?: string | null
+  }
+): Promise<RecoveryLog> {
+  const client = requireClient()
+  const { data, error } = await client
+    .from('recovery_logs')
+    .upsert(
+      {
+        user_id: userId,
+        logged_date: input.logged_date,
+        session_id: input.session_id ?? null,
+        sleep_hours: input.sleep_hours,
+        sleep_quality: input.sleep_quality,
+        energy_level: input.energy_level,
+        soreness_level: input.soreness_level,
+        bodyweight_kg: input.bodyweight_kg,
+        notes: input.notes?.trim() || null,
+        is_sample: false,
+      },
+      { onConflict: 'user_id,logged_date' }
+    )
+    .select('*')
+    .single()
+  if (error) throw error
+  const row = data as RecoveryLog
+  return {
+    ...row,
+    sleep_hours: row.sleep_hours === null ? null : Number(row.sleep_hours),
+    sleep_quality: row.sleep_quality === null ? null : Number(row.sleep_quality),
+    energy_level: row.energy_level === null ? null : Number(row.energy_level),
+    soreness_level: row.soreness_level === null ? null : Number(row.soreness_level),
+    bodyweight_kg: row.bodyweight_kg === null ? null : Number(row.bodyweight_kg),
+  }
+}
+
+export async function deleteRecoveryLog(userId: string, id: string): Promise<void> {
+  const client = requireClient()
+  const { error } = await client
+    .from('recovery_logs')
+    .delete()
+    .eq('id', id)
+    .eq('user_id', userId)
+  if (error) throw error
+}
+
 export async function clearSampleData(userId: string): Promise<void> {
   const client = requireClient()
   await Promise.all([
     client.from('workout_sessions').delete().eq('user_id', userId).eq('is_sample', true),
     client.from('routines').delete().eq('user_id', userId).eq('is_sample', true),
     client.from('bodyweight_logs').delete().eq('user_id', userId).eq('is_sample', true),
+    client.from('recovery_logs').delete().eq('user_id', userId).eq('is_sample', true),
   ])
 }

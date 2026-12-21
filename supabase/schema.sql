@@ -522,3 +522,72 @@ drop policy if exists "bodyweight_logs_delete_own" on public.bodyweight_logs;
 create policy "bodyweight_logs_delete_own" on public.bodyweight_logs
   for delete to authenticated
   using ((select auth.uid()) = user_id);
+
+-- =====================================================================
+-- 9. WEEKLY SPLIT / BLOCK METADATA & BIODATA RECOVERY LOGS
+-- =====================================================================
+alter table public.profiles
+  add column if not exists split_start_date date not null default current_date,
+  add column if not exists training_block_name text not null default 'Block 1',
+  add column if not exists height_cm numeric(5,1) check (height_cm is null or (height_cm between 80 and 260));
+
+alter table public.workout_sessions
+  add column if not exists training_block_name text,
+  add column if not exists training_week integer check (training_week is null or training_week >= 1),
+  add column if not exists block_start_date date;
+
+create table if not exists public.recovery_logs (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  session_id uuid references public.workout_sessions(id) on delete set null,
+  logged_date date not null default current_date,
+  sleep_hours numeric(4,2) check (sleep_hours is null or (sleep_hours between 0 and 24)),
+  sleep_quality integer check (sleep_quality is null or (sleep_quality between 1 and 5)),
+  energy_level integer check (energy_level is null or (energy_level between 1 and 5)),
+  soreness_level integer check (soreness_level is null or (soreness_level between 1 and 5)),
+  bodyweight_kg numeric(6,2) check (bodyweight_kg is null or (bodyweight_kg > 0 and bodyweight_kg < 500)),
+  notes text,
+  is_sample boolean not null default false,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (user_id, logged_date)
+);
+
+create index if not exists recovery_logs_user_date_idx
+  on public.recovery_logs (user_id, logged_date desc);
+
+create index if not exists recovery_logs_session_id_idx
+  on public.recovery_logs (session_id);
+
+create index if not exists workout_sessions_user_week_idx
+  on public.workout_sessions (user_id, block_start_date, training_week);
+
+drop trigger if exists recovery_logs_set_updated_at on public.recovery_logs;
+create trigger recovery_logs_set_updated_at
+  before update on public.recovery_logs
+  for each row execute function private.set_updated_at();
+
+alter table public.recovery_logs enable row level security;
+revoke all on public.recovery_logs from anon;
+grant select, insert, update, delete on public.recovery_logs to authenticated;
+
+drop policy if exists "recovery_logs_select_own" on public.recovery_logs;
+create policy "recovery_logs_select_own" on public.recovery_logs
+  for select to authenticated
+  using ((select auth.uid()) = user_id);
+
+drop policy if exists "recovery_logs_insert_own" on public.recovery_logs;
+create policy "recovery_logs_insert_own" on public.recovery_logs
+  for insert to authenticated
+  with check ((select auth.uid()) = user_id);
+
+drop policy if exists "recovery_logs_update_own" on public.recovery_logs;
+create policy "recovery_logs_update_own" on public.recovery_logs
+  for update to authenticated
+  using ((select auth.uid()) = user_id)
+  with check ((select auth.uid()) = user_id);
+
+drop policy if exists "recovery_logs_delete_own" on public.recovery_logs;
+create policy "recovery_logs_delete_own" on public.recovery_logs
+  for delete to authenticated
+  using ((select auth.uid()) = user_id);

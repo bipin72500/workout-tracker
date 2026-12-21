@@ -12,6 +12,7 @@ import {
 } from 'recharts'
 import { Calendar, Flame, Plus, Scale, Trash2, TrendingUp } from 'lucide-react'
 import { ExerciseProgressionChart } from '../components/ExerciseProgressionChart'
+import { WeeklyAnalysisSection } from '../components/WeeklyAnalysisSection'
 import { useTheme } from '../contexts/ThemeContext'
 import { useToast } from '../contexts/ToastContext'
 import { formatShortDate, formatVolume, formatWeight, fromKg, toKg, toLocalDateKey } from '../lib/units'
@@ -19,6 +20,7 @@ import {
   MUSCLE_GROUPS,
   normalizeMuscleGroup,
   type BodyweightLog,
+  type RecoveryLog,
   type Timeframe,
   type UnitPref,
   type WorkoutSession,
@@ -26,7 +28,10 @@ import {
 
 interface ProgressPageProps {
   sessions: WorkoutSession[]
+  recoveryLogs: RecoveryLog[]
   bodyweightLogs: BodyweightLog[]
+  blockStartDate: string | null | undefined
+  trainingBlockName: string | null | undefined
   unit: UnitPref
   onAddBodyweight: (input: { logged_date: string; weight_kg: number; notes?: string }) => Promise<void>
   onDeleteBodyweight: (id: string) => Promise<void>
@@ -53,7 +58,10 @@ function getWeekStartKey(iso: string): string {
 
 export function ProgressPage({
   sessions,
+  recoveryLogs,
   bodyweightLogs,
+  blockStartDate,
+  trainingBlockName,
   unit,
   onAddBodyweight,
   onDeleteBodyweight,
@@ -400,6 +408,16 @@ export function ProgressPage({
           </div>
         </div>
       </section>
+
+      {/* 0. Weekly Split & Biodata Strength/Recovery Analysis */}
+      <WeeklyAnalysisSection
+        sessions={sessions}
+        recoveryLogs={recoveryLogs}
+        bodyweightLogs={bodyweightLogs}
+        blockStartDate={blockStartDate}
+        trainingBlockName={trainingBlockName}
+        unit={unit}
+      />
 
       {/* 1. Scientific Exercise Progression Chart with Moving Average */}
       <section className="surface-card cv-card pan-y-card p-4 sm:p-5" aria-label="Exercise progression chart">

@@ -10,6 +10,7 @@ import {
   Trash2,
 } from 'lucide-react'
 import { ExerciseProgressionChart } from '../components/ExerciseProgressionChart'
+import { WeekComparisonView } from '../components/WeekComparisonView'
 import { Modal } from '../components/ui/Modal'
 import { useToast } from '../contexts/ToastContext'
 import {
@@ -21,10 +22,12 @@ import {
   toKg,
   toLocalDateKey,
 } from '../lib/units'
+import { getSessionWeekNumber } from '../lib/weeklyAnalytics'
 import type { SetLog, UnitPref, WorkoutSession } from '../types/database'
 
 interface HistoryPageProps {
   sessions: WorkoutSession[]
+  blockStartDate: string | null | undefined
   unit: UnitPref
   onInlineEditSet: (
     sessionId: string,
@@ -37,6 +40,7 @@ interface HistoryPageProps {
 
 export function HistoryPage({
   sessions,
+  blockStartDate,
   unit,
   onInlineEditSet,
   onUpdateSessionNotes,
@@ -284,7 +288,12 @@ export function HistoryPage({
                 <div>
                   <h2 className="text-base font-semibold tracking-tight">{session.routine_name}</h2>
                   <p className="mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
+                    <span className="tabular-nums font-medium" style={{ color: 'var(--text-secondary)' }}>
+                      Week {getSessionWeekNumber(session, blockStartDate)}
+                    </span>
+                    {' · '}
                     {formatFullDate(session.started_at)}
+                    {session.training_block_name ? ` · ${session.training_block_name}` : ''}
                     {session.is_sample && ' · Sample'}
                   </p>
                 </div>
@@ -524,7 +533,13 @@ export function HistoryPage({
                     </div>
 
                     {isChartOpen && (
-                      <div className="mt-3 border-t pt-3" style={{ borderColor: 'var(--border-subtle)' }}>
+                      <div className="mt-3 space-y-4 border-t pt-3" style={{ borderColor: 'var(--border-subtle)' }}>
+                        <WeekComparisonView
+                          sessions={sessions}
+                          exerciseName={ex.exercise_name}
+                          unit={unit}
+                          blockStartDate={blockStartDate}
+                        />
                         <ExerciseProgressionChart
                           sessions={sessions}
                           exerciseName={ex.exercise_name}

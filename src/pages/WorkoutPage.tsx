@@ -12,13 +12,14 @@ import {
   Minus,
   Play,
   Plus,
-  RotateCcw,
   Search,
   Sparkles,
   Trash2,
 } from 'lucide-react'
 import { ExercisePickerModal } from '../components/ExercisePickerModal'
 import { ExerciseProgressionChart } from '../components/ExerciseProgressionChart'
+import { RecoveryCheckIn } from '../components/RecoveryCheckIn'
+import { WeekComparisonView } from '../components/WeekComparisonView'
 import { Modal } from '../components/ui/Modal'
 import { useToast } from '../contexts/ToastContext'
 import {
@@ -37,14 +38,18 @@ import {
   fromKg,
   stepDisplayWeight,
   toKg,
+  toLocalDateKey,
 } from '../lib/units'
+import { computeTrainingWeek } from '../lib/weeklyAnalytics'
 import type {
   ActiveExerciseDraft,
   ActiveSetDraft,
   ActiveWorkoutDraft,
+  BodyweightLog,
   CustomExercise,
   ExerciseTemplate,
   MuscleGroup,
+  RecoveryLog,
   Routine,
   SetType,
   UnitPref,
@@ -55,6 +60,11 @@ interface WorkoutPageProps {
   routines: Routine[]
   sessions: WorkoutSession[]
   customExercises: CustomExercise[]
+  recoveryLogs: RecoveryLog[]
+  bodyweightLogs: BodyweightLog[]
+  splitStartDate: string
+  trainingBlockName: string
+  heightCm: number | null
   unit: UnitPref
   defaultRestSeconds: number
   activeDraft: ActiveWorkoutDraft | null
@@ -71,6 +81,16 @@ interface WorkoutPageProps {
     notes?: string
   }) => Promise<CustomExercise>
   onDeleteCustomExercise: (id: string) => Promise<void>
+  onSaveRecoveryLog: (input: {
+    logged_date: string
+    sleep_hours: number | null
+    sleep_quality: number | null
+    energy_level: number | null
+    soreness_level: number | null
+    bodyweight_kg: number | null
+    notes?: string | null
+  }) => Promise<void>
+  onStartNewBlock: (name: string, startDate: string) => Promise<void>
   onGoToRoutines: () => void
   onSeedSampleData: () => Promise<void>
   finishing: boolean
@@ -111,6 +131,11 @@ export function WorkoutPage({
   routines,
   sessions,
   customExercises,
+  recoveryLogs,
+  bodyweightLogs,
+  splitStartDate,
+  trainingBlockName,
+  heightCm,
   unit,
   defaultRestSeconds,
   activeDraft,
@@ -121,6 +146,8 @@ export function WorkoutPage({
   onSetCompleted,
   onCreateCustomExercise,
   onDeleteCustomExercise,
+  onSaveRecoveryLog,
+  onStartNewBlock,
   onGoToRoutines,
   onSeedSampleData,
   finishing,
@@ -136,8 +163,24 @@ export function WorkoutPage({
   const [confirmDiscard, setConfirmDiscard] = useState(false)
   const [seeding, setSeeding] = useState(false)
   const [poppingSetId, setPoppingSetId] = useState<string | null>(null)
+  const [newBlockOpen, setNewBlockOpen] = useState(false)
+  const [blockNameDraft, setBlockNameDraft] = useState(trainingBlockName)
 
-  // Memoize progression evaluations across active exercises
+  const todayKey = useMemo(() => toLocalDateKey(new Date()), [])
+  const currentWeek = useMemo(
+    () => computeTrainingWeek(new Date().toISOString(), splitStartDate),
+    [splitStartDate]
+  )
+  const todayRecoveryLog = useMemo(
+    () => recoveryLogs.find((r) => r.logged_date === todayKey) ?? null,
+    [recoveryLogs, todayKey]
+  )
+  const todayBodyweight = useMemo(
+    () => bodyweightLogs.find((b) => b.logged_date === todayKey) ?? null,
+    [bodyweightLogs, todayKey]
+  )
+
+  // Memoize progression evaluations across active exercises (strictly read-only reference)
   const progressionByExerciseId = useMemo(() => {
     const map = new Map<string, ReturnType<typeof evaluateProgression>>()
     if (!activeDraft) return map
@@ -207,23 +250,6 @@ export function WorkoutPage({
     }))
   }
 
-  const handleUseLastAll = (ex: ActiveExerciseDraft, lastTop: { weight_kg: number; reps: number; rir: number | null }) => {
-    updateExercise(ex.id, (cur) => ({
-      ...cur,
-      sets: cur.sets.map((s) => {
-        if (s.completed) return s
-        const ref = s.previous ?? lastTop
-        return {
-          ...s,
-          weight_kg: ref.weight_kg,
-          reps: ref.reps,
-          rir: ref.rir,
-        }
-      }),
-    }))
-    showToast(`Filled from last session (${formatWeight(lastTop.weight_kg, unit, true)} × ${lastTop.reps})`, 'info', 2000)
-  }
-
   const toggleCompleteSet = (ex: ActiveExerciseDraft, s: ActiveSetDraft) => {
     const nextCompleted = !s.completed
     let prFlags = { is_pr_weight: false, is_pr_reps: false, is_pr_e1rm: false }
@@ -259,17 +285,17 @@ export function WorkoutPage({
     })
   }
 
+  // STRICT ZERO AUTO-FILL: newly added sets always start completely blank/manual
   const handleAddSet = (ex: ActiveExerciseDraft) => {
-    const last = ex.sets[ex.sets.length - 1]
     const prevSets = getPreviousSetsForExercise(sessions, ex.exercise_name)
     const nextIdx = ex.sets.length
     const newSet: ActiveSetDraft = {
       id: `set_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       set_number: nextIdx + 1,
       set_type: 'working',
-      weight_kg: last ? last.weight_kg : 0,
-      reps: last ? last.reps : ex.target_rep_min,
-      rir: last ? last.rir : ex.is_to_failure ? 0 : ex.target_rir,
+      weight_kg: 0,
+      reps: 0,
+      rir: null,
       completed: false,
       is_pr_weight: false,
       is_pr_reps: false,
@@ -307,19 +333,10 @@ export function WorkoutPage({
     onChangeDraft({ ...activeDraft, exercises: next, lastModifiedAt: new Date().toISOString() })
   }
 
+  // STRICT ZERO AUTO-FILL: picked/swapped exercises always start blank/manual (read-only previous stored only for reference)
   const handlePickExercise = (template: ExerciseTemplate) => {
     if (!activeDraft) return
     const prevSets = getPreviousSetsForExercise(sessions, template.name)
-    const rec = evaluateProgression({
-      sessions,
-      exerciseName: template.name,
-      targetRepMin: 8,
-      targetRepMax: 12,
-      targetRir: 1,
-      isToFailure: false,
-      weightIncrementKg: template.default_increment_kg,
-      unit,
-    })
 
     const initialSets: ActiveSetDraft[] = Array.from({ length: 3 }, (_, idx) => {
       const prevWorking = prevSets.filter((p) => p.set_type === 'working')
@@ -328,9 +345,9 @@ export function WorkoutPage({
         id: `set_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 5)}`,
         set_number: idx + 1,
         set_type: 'working',
-        weight_kg: prev?.weight_kg ?? rec.suggestedWeightKg ?? 0,
-        reps: prev?.reps ?? 10,
-        rir: prev?.rir ?? 1,
+        weight_kg: 0,
+        reps: 0,
+        rir: null,
         completed: false,
         is_pr_weight: false,
         is_pr_reps: false,
@@ -387,18 +404,44 @@ export function WorkoutPage({
   }
 
   /* =====================================================================
-   * LAUNCHER VIEW (Quiet, Memory-First Entry)
+   * LAUNCHER VIEW (Quiet, Memory-First Entry + Optional Recovery Check-in)
    * ===================================================================== */
   if (!activeDraft) {
     const trainingRoutines = routines.filter((r) => !r.is_rest_day)
     return (
-      <div className="space-y-7">
+      <div className="space-y-6">
         <header className="space-y-4">
-          <div>
-            <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Today</h1>
-            <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>
-              Pick any exercise or split day. Last weights and reps load automatically.
-            </p>
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div>
+              <div className="flex items-center gap-2">
+                <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Today</h1>
+                <span
+                  className="tabular-nums rounded-full border px-2.5 py-0.5 text-[11px] font-medium"
+                  style={{
+                    borderColor: 'var(--border-subtle)',
+                    backgroundColor: 'var(--bg-surface)',
+                    color: 'var(--text-secondary)',
+                  }}
+                >
+                  {trainingBlockName} · Week {currentWeek}
+                </span>
+              </div>
+              <p className="mt-1 text-sm" style={{ color: 'var(--text-muted)' }}>
+                Manual blank inputs every session. Past records appear strictly as read-only reference.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setBlockNameDraft(trainingBlockName)
+                setNewBlockOpen(true)
+              }}
+              className="min-h-[38px] rounded-xl border px-3 text-xs font-medium transition-colors hover:border-[var(--border-strong)]"
+              style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
+            >
+              New Block
+            </button>
           </div>
 
           <div className="flex flex-col gap-2.5 sm:flex-row">
@@ -426,6 +469,16 @@ export function WorkoutPage({
             </button>
           </div>
         </header>
+
+        {/* Optional Pre-Session Biodata Recovery Check-in */}
+        <RecoveryCheckIn
+          todayDate={todayKey}
+          existingLog={todayRecoveryLog}
+          todayBodyweight={todayBodyweight}
+          heightCm={heightCm}
+          unit={unit}
+          onSave={onSaveRecoveryLog}
+        />
 
         {/* Quiet minimal metrics */}
         <section className="grid grid-cols-3 gap-3" aria-label="Training summary">
@@ -458,11 +511,11 @@ export function WorkoutPage({
           </div>
         </section>
 
-        {/* Routines */}
+        {/* Split Days (order & names ONLY) */}
         <section className="space-y-3" aria-labelledby="routines-launcher-heading">
           <div className="flex items-center justify-between">
             <h2 id="routines-launcher-heading" className="text-sm font-semibold tracking-tight">
-              Your Split
+              Your Split Days
             </h2>
             <button
               type="button"
@@ -530,19 +583,6 @@ export function WorkoutPage({
                 }
 
                 const exercises = routine.exercises ?? []
-                const readyCount = exercises.filter((ex) => {
-                  const rec = evaluateProgression({
-                    sessions,
-                    exerciseName: ex.exercise_name,
-                    targetRepMin: ex.target_rep_min,
-                    targetRepMax: ex.target_rep_max,
-                    targetRir: ex.target_rir,
-                    isToFailure: ex.is_to_failure,
-                    weightIncrementKg: Number(ex.weight_increment_kg),
-                    unit,
-                  })
-                  return rec.status === 'increase'
-                }).length
 
                 return (
                   <article
@@ -550,33 +590,15 @@ export function WorkoutPage({
                     className="surface-card cv-card pan-y-card flex flex-col justify-between p-5 transition-colors hover:border-[var(--border-strong)]"
                   >
                     <div>
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                            {routine.split_name}
-                          </span>
-                          <h3 className="mt-0.5 text-lg font-semibold tracking-tight">{routine.name}</h3>
-                        </div>
-                        {readyCount > 0 && (
-                          <span
-                            className="tabular-nums shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-medium"
-                            style={{
-                              backgroundColor: 'var(--accent-emerald-soft)',
-                              color: 'var(--accent-emerald-text)',
-                            }}
-                          >
-                            {readyCount} ready
-                          </span>
-                        )}
-                      </div>
+                      <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                        {routine.split_name}
+                      </span>
+                      <h3 className="mt-0.5 text-lg font-semibold tracking-tight">{routine.name}</h3>
 
                       <ul className="mt-3.5 space-y-1.5 text-xs" style={{ color: 'var(--text-secondary)' }}>
                         {exercises.slice(0, 4).map((ex) => (
-                          <li key={ex.id} className="flex items-center justify-between gap-2">
-                            <span className="truncate">{ex.exercise_name}</span>
-                            <span className="tabular-nums shrink-0" style={{ color: 'var(--text-muted)' }}>
-                              {ex.target_sets} × {ex.target_rep_min}–{ex.target_rep_max}
-                            </span>
+                          <li key={ex.id} className="truncate">
+                            {ex.exercise_name}
                           </li>
                         ))}
                         {exercises.length > 4 && (
@@ -634,15 +656,63 @@ export function WorkoutPage({
           onCreateCustom={onCreateCustomExercise}
           onDeleteCustom={onDeleteCustomExercise}
         />
+
+        <Modal
+          open={newBlockOpen}
+          onClose={() => setNewBlockOpen(false)}
+          title="Start New Training Block"
+          subtitle="Resets your training week counter to Week 1 starting today."
+          maxWidthClass="max-w-sm"
+        >
+          <div className="space-y-4">
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
+                New Block Name
+              </span>
+              <input
+                type="text"
+                value={blockNameDraft}
+                onChange={(e) => setBlockNameDraft(e.target.value)}
+                placeholder="e.g., Block 2"
+                className="min-h-[44px] w-full rounded-xl border px-3 text-sm"
+                style={{ backgroundColor: 'var(--bg-input)', borderColor: 'var(--border-subtle)', color: 'var(--text-primary)' }}
+              />
+            </label>
+            <div className="flex gap-2.5">
+              <button
+                type="button"
+                onClick={() => setNewBlockOpen(false)}
+                className="min-h-[44px] flex-1 rounded-xl border text-sm font-medium"
+                style={{ borderColor: 'var(--border-subtle)', color: 'var(--text-secondary)' }}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  const nextName = blockNameDraft.trim() || `Block ${currentWeek > 1 ? 2 : 1}`
+                  await onStartNewBlock(nextName, todayKey)
+                  setNewBlockOpen(false)
+                }}
+                className="min-h-[44px] flex-1 rounded-xl text-sm font-semibold text-white"
+                style={{ backgroundColor: 'var(--accent-emerald)' }}
+              >
+                Start Week 1
+              </button>
+            </div>
+          </div>
+        </Modal>
       </div>
     )
   }
 
   /* =====================================================================
-   * ACTIVE SESSION (Quiet-Luxury Memory-First Exercise Cards)
+   * ACTIVE SESSION (Zero Auto-Fill, Read-Only Week Comparison & Recovery)
    * ===================================================================== */
+  const activeWeekNum = activeDraft.training_week ?? currentWeek
+
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {/* Live Session Header (solid surface on GPU layer — zero scroll blur) */}
       <header
         className="surface-card gpu-sticky sticky top-[52px] z-20 px-4 py-3 lg:top-4"
@@ -650,9 +720,20 @@ export function WorkoutPage({
       >
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="min-w-0">
-            <h1 className="truncate text-base font-semibold tracking-tight sm:text-lg">
-              {activeDraft.routine_name}
-            </h1>
+            <div className="flex items-center gap-2">
+              <h1 className="truncate text-base font-semibold tracking-tight sm:text-lg">
+                {activeDraft.routine_name}
+              </h1>
+              <span
+                className="tabular-nums shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium"
+                style={{
+                  backgroundColor: 'var(--bg-surface-muted)',
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                W{activeWeekNum}
+              </span>
+            </div>
             <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
               <SessionElapsedClock startedAt={activeDraft.started_at} />
               <span className="tabular-nums">
@@ -690,12 +771,22 @@ export function WorkoutPage({
         </div>
       </header>
 
-      {/* Focused Exercise Cards */}
+      {/* Collapsible Pre-Session Recovery Check-in */}
+      <RecoveryCheckIn
+        todayDate={todayKey}
+        existingLog={todayRecoveryLog}
+        todayBodyweight={todayBodyweight}
+        heightCm={heightCm}
+        unit={unit}
+        onSave={onSaveRecoveryLog}
+      />
+
+      {/* Focused Exercise Cards (inputs blank/manual; reference strictly read-only) */}
       <div className="space-y-4">
         {activeDraft.exercises.length === 0 ? (
           <div className="surface-card p-8 text-center">
             <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
-              Add an exercise to log your weight and reps.
+              Add an exercise to log your weight and reps manually.
             </p>
             <button
               type="button"
@@ -735,7 +826,6 @@ export function WorkoutPage({
               }
             }
 
-            // Live single-line delta compared to last recorded top set
             const latestActiveSet =
               [...ex.sets].reverse().find((s) => s.completed && s.set_type === 'working') ??
               ex.sets.find((s) => s.set_type === 'working' && (s.weight_kg > 0 || s.reps > 0)) ??
@@ -773,7 +863,7 @@ export function WorkoutPage({
                   borderColor: isDragTarget ? 'var(--accent-emerald)' : 'var(--border-subtle)',
                 }}
               >
-                {/* 1. Exercise Name + compact Last memory line */}
+                {/* 1. Exercise Name + read-only Last memory line */}
                 <div className="flex items-start gap-2 px-4 pt-4">
                   <div
                     onMouseDown={() => setDragArmedIndex(exIdx)}
@@ -792,31 +882,11 @@ export function WorkoutPage({
                       {ex.exercise_name}
                     </h2>
 
-                    <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs">
-                      {rec.lastTopSet ? (
-                        <span className="tabular-nums font-medium" style={{ color: 'var(--text-secondary)' }}>
-                          Last: {formatWeight(rec.lastTopSet.weight_kg, unit, true)} × {rec.lastTopSet.reps} reps
-                          {rec.lastTopSet.rir !== null ? ` @${rec.lastTopSet.rir}` : ''}
-                        </span>
-                      ) : (
-                        <span style={{ color: 'var(--text-muted)' }}>No previous record yet</span>
-                      )}
-
-                      {rec.lastTopSet && (
-                        <button
-                          type="button"
-                          onClick={() => handleUseLastAll(ex, rec.lastTopSet!)}
-                          className="inline-flex min-h-[28px] items-center gap-1 rounded-full border px-2.5 text-[11px] font-medium transition-colors hover:border-[var(--border-strong)]"
-                          style={{
-                            borderColor: 'var(--border-subtle)',
-                            color: 'var(--text-secondary)',
-                          }}
-                        >
-                          <RotateCcw className="h-3 w-3" aria-hidden="true" />
-                          Use Last
-                        </button>
-                      )}
-                    </div>
+                    <p className="tabular-nums mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
+                      {rec.lastTopSet
+                        ? `Last: ${formatWeight(rec.lastTopSet.weight_kg, unit, true)} × ${rec.lastTopSet.reps} reps${rec.lastTopSet.rir !== null ? ` @${rec.lastTopSet.rir}` : ''} (read-only)`
+                        : 'No previous record yet — enter today manually'}
+                    </p>
                   </div>
 
                   {/* Subtle icon actions */}
@@ -827,13 +897,13 @@ export function WorkoutPage({
                         setExpandedChartIds((prev) => ({ ...prev, [ex.id]: !prev[ex.id] }))
                       }
                       aria-expanded={isChartOpen}
-                      aria-label={`${isChartOpen ? 'Hide' : 'Show'} progression chart for ${ex.exercise_name}`}
+                      aria-label={`${isChartOpen ? 'Hide' : 'Show'} week comparison and chart for ${ex.exercise_name}`}
                       className="btn-touch flex items-center justify-center rounded-xl transition-colors"
                       style={{
                         color: isChartOpen ? 'var(--accent-emerald-text)' : 'var(--text-muted)',
                         backgroundColor: isChartOpen ? 'var(--accent-emerald-soft)' : 'transparent',
                       }}
-                      title="Progression chart"
+                      title="Week comparison & chart"
                     >
                       <LineChartIcon className="h-4 w-4" aria-hidden="true" />
                     </button>
@@ -891,7 +961,7 @@ export function WorkoutPage({
                   </div>
                 </div>
 
-                {/* 2. Clean inline Weight & Reps inputs */}
+                {/* 2. Clean blank manual Weight & Reps inputs */}
                 <div className="scroll-x-contain mt-3.5 overflow-x-auto px-2.5 sm:px-4">
                   <table className="w-full min-w-[320px] border-separate border-spacing-y-1.5 text-left">
                     <thead>
@@ -972,7 +1042,7 @@ export function WorkoutPage({
                                       weight_kg: Number.isFinite(raw) ? toKg(Math.max(0, raw), unit) : 0,
                                     })
                                   }}
-                                  placeholder="0"
+                                  placeholder="—"
                                   aria-label={`Set ${badgeText} weight in ${unit}`}
                                   className="tabular-nums h-11 w-full min-w-[44px] bg-transparent text-center text-sm font-semibold focus:outline-none"
                                   style={{ color: 'var(--text-primary)' }}
@@ -1004,7 +1074,7 @@ export function WorkoutPage({
                                   const raw = parseInt(e.target.value, 10)
                                   updateSet(ex.id, s.id, { reps: Number.isFinite(raw) ? Math.max(0, raw) : 0 })
                                 }}
-                                placeholder="0"
+                                placeholder="—"
                                 aria-label={`Set ${badgeText} reps`}
                                 className="tabular-nums h-11 w-full rounded-xl border text-center text-sm font-semibold"
                                 style={{
@@ -1097,7 +1167,7 @@ export function WorkoutPage({
                   </div>
                 </div>
 
-                {/* 3. Subtle single-line progression note (gentle — never harsh red) */}
+                {/* 3. Subtle single-line progression note + Week comparison toggle */}
                 <div
                   className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t px-4 py-2.5 text-xs"
                   style={{ borderColor: 'var(--border-subtle)' }}
@@ -1126,7 +1196,7 @@ export function WorkoutPage({
                     className="inline-flex min-h-[32px] shrink-0 items-center gap-1 text-xs font-medium transition-opacity hover:opacity-80"
                     style={{ color: 'var(--text-muted)' }}
                   >
-                    <span>{isChartOpen ? 'Hide chart' : 'Trend'}</span>
+                    <span>{isChartOpen ? 'Hide weeks' : 'Weeks & Trend'}</span>
                     {isChartOpen ? (
                       <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
                     ) : (
@@ -1135,12 +1205,18 @@ export function WorkoutPage({
                   </button>
                 </div>
 
-                {/* 4. Expandable smooth progression chart */}
+                {/* 4. Expandable Read-Only Week-by-Week Comparison + Moving-Average Chart */}
                 {isChartOpen && (
                   <div
-                    className="border-t px-4 py-4"
+                    className="space-y-4 border-t px-4 py-4"
                     style={{ borderColor: 'var(--border-subtle)', backgroundColor: 'var(--bg-surface-elevated)' }}
                   >
+                    <WeekComparisonView
+                      sessions={sessions}
+                      exerciseName={ex.exercise_name}
+                      unit={unit}
+                      blockStartDate={splitStartDate}
+                    />
                     <ExerciseProgressionChart
                       sessions={sessions}
                       exerciseName={ex.exercise_name}

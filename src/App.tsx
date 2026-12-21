@@ -9,7 +9,7 @@ import { AuthProvider, useAuth } from './contexts/AuthContext'
 import { ThemeProvider } from './contexts/ThemeContext'
 import { ToastProvider, useToast } from './contexts/ToastContext'
 import { useRestTimer } from './hooks/useRestTimer'
-import { evaluateProgression, getPreviousSetsForExercise } from './lib/progression'
+import { getPreviousSetsForExercise } from './lib/progression'
 import { isSupabaseConfigured } from './lib/supabase'
 import {
   clearActiveDraft,
@@ -19,7 +19,8 @@ import {
   removePendingWorkout,
   saveActiveDraft,
 } from './lib/syncQueue'
-import { formatWeight } from './lib/units'
+import { formatWeight, toLocalDateKey } from './lib/units'
+import { computeTrainingWeek } from './lib/weeklyAnalytics'
 import { HistoryPage } from './pages/HistoryPage'
 import { ProgressPage } from './pages/ProgressPage'
 import { RoutinesPage } from './pages/RoutinesPage'
@@ -35,6 +36,7 @@ import {
   duplicateRoutine,
   fetchBodyweightLogs,
   fetchCustomExercises,
+  fetchRecoveryLogs,
   fetchRoutines,
   fetchWorkoutSessions,
   reorderRoutines,
@@ -44,6 +46,7 @@ import {
   updateSessionNotesAndSets,
   updateSingleSetLog,
   upsertBodyweightLog,
+  upsertRecoveryLog,
   type SaveRoutineExerciseInput,
 } from './services/cloudApi'
 import type {
@@ -55,18 +58,22 @@ import type {
   ExerciseTemplate,
   MuscleGroup,
   NavTab,
+  RecoveryLog,
   Routine,
   SessionSummaryResult,
   WorkoutSession,
 } from './types/database'
 
 function AuthenticatedApp() {
-  const { user, profile } = useAuth()
+  const { user, profile, patchProfile } = useAuth()
   const { showToast } = useToast()
 
   const userId = user!.id
   const unit = profile?.unit_pref ?? 'kg'
   const defaultRestSeconds = profile?.default_rest_seconds ?? 120
+  const splitStartDate = profile?.split_start_date ?? toLocalDateKey(new Date())
+  const trainingBlockName = profile?.training_block_name ?? 'Block 1'
+  const heightCm = profile?.height_cm ?? null
 
   const [activeTab, setActiveTab] = useState<NavTab>('workout')
   const [loadingData, setLoadingData] = useState(true)
@@ -76,6 +83,7 @@ function AuthenticatedApp() {
   const [customExercises, setCustomExercises] = useState<CustomExercise[]>([])
   const [sessions, setSessions] = useState<WorkoutSession[]>([])
   const [bodyweightLogs, setBodyweightLogs] = useState<BodyweightLog[]>([])
+  const [recoveryLogs, setRecoveryLogs] = useState<RecoveryLog[]>([])
 
   const [activeDraft, setActiveDraft] = useState<ActiveWorkoutDraft | null>(() => loadActiveDraft(userId))
   const [pendingQueue, setPendingQueue] = useState<ActiveWorkoutDraft[]>(() => loadPendingSyncQueue(userId))
@@ -96,16 +104,18 @@ function AuthenticatedApp() {
   const refreshAllCloudData = useCallback(async () => {
     setDataError(null)
     try {
-      const [r, c, s, b] = await Promise.all([
+      const [r, c, s, b, rec] = await Promise.all([
         fetchRoutines(userId),
         fetchCustomExercises(userId),
         fetchWorkoutSessions(userId),
         fetchBodyweightLogs(userId),
+        fetchRecoveryLogs(userId),
       ])
       setRoutines(r)
       setCustomExercises(c)
       setSessions(s)
       setBodyweightLogs(b)
+      setRecoveryLogs(rec)
     } catch (err) {
       const msg =
         err instanceof Error
@@ -172,7 +182,7 @@ function AuthenticatedApp() {
     }
   }, [flushSyncQueue])
 
-  // Start routine, empty session, or instant single-exercise log with Last memory pre-filled
+  // Start routine, empty session, or single exercise — ZERO AUTO-FILL (all new inputs start strictly blank)
   const handleStartRoutine = useCallback(
     (routine: Routine | null, initialExercise?: ExerciseTemplate) => {
       const buildDraftExercise = (spec: {
@@ -189,29 +199,18 @@ function AuthenticatedApp() {
         form_notes: string | null
       }): ActiveExerciseDraft => {
         const prevSets = getPreviousSetsForExercise(sessions, spec.exercise_name)
-        const rec = evaluateProgression({
-          sessions,
-          exerciseName: spec.exercise_name,
-          targetRepMin: spec.target_rep_min,
-          targetRepMax: spec.target_rep_max,
-          targetRir: spec.target_rir,
-          isToFailure: spec.is_to_failure,
-          weightIncrementKg: spec.weight_increment_kg,
-          unit,
-        })
-
         const prevWorking = prevSets.filter((p) => p.set_type === 'working')
+
         const sets: ActiveSetDraft[] = Array.from({ length: spec.target_sets }, (_, idx) => {
           const prev = prevWorking[idx] ?? prevWorking[prevWorking.length - 1] ?? null
-          const initialWt = prev?.weight_kg ?? rec.suggestedWeightKg ?? 0
-          const initialReps = prev?.reps ?? spec.target_rep_min
           return {
             id: `set_${Date.now()}_${spec.idSuffix}_${idx}`,
             set_number: idx + 1,
             set_type: 'working',
-            weight_kg: initialWt,
-            reps: initialReps,
-            rir: prev?.rir ?? (spec.is_to_failure ? 0 : spec.target_rir),
+            // STRICT ZERO AUTO-FILL: inputs start blank/manual; previous is read-only reference only
+            weight_kg: 0,
+            reps: 0,
+            rir: null,
             completed: false,
             is_pr_weight: false,
             is_pr_reps: false,
@@ -272,20 +271,26 @@ function AuthenticatedApp() {
         ]
       }
 
+      const startedAt = new Date().toISOString()
+      const trainingWeek = computeTrainingWeek(startedAt, splitStartDate)
+
       const draft: ActiveWorkoutDraft = {
         sessionId: `draft_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
         routine_id: routine?.id ?? null,
         routine_name: routine?.name ?? (initialExercise ? initialExercise.name : 'Today’s Session'),
-        started_at: new Date().toISOString(),
+        started_at: startedAt,
         notes: '',
+        training_block_name: trainingBlockName,
+        training_week: trainingWeek,
+        block_start_date: splitStartDate,
         exercises,
         pendingSync: false,
-        lastModifiedAt: new Date().toISOString(),
+        lastModifiedAt: startedAt,
       }
       handleChangeDraft(draft)
       setActiveTab('workout')
     },
-    [sessions, unit, defaultRestSeconds, handleChangeDraft]
+    [sessions, defaultRestSeconds, splitStartDate, trainingBlockName, handleChangeDraft]
   )
 
   // Optimistic inline edit for any logged set in History with automatic rollback on network error
@@ -483,6 +488,11 @@ function AuthenticatedApp() {
               routines={routines}
               sessions={sessions}
               customExercises={customExercises}
+              recoveryLogs={recoveryLogs}
+              bodyweightLogs={bodyweightLogs}
+              splitStartDate={splitStartDate}
+              trainingBlockName={trainingBlockName}
+              heightCm={heightCm}
               unit={unit}
               defaultRestSeconds={defaultRestSeconds}
               activeDraft={activeDraft}
@@ -497,6 +507,14 @@ function AuthenticatedApp() {
               onSetCompleted={(secs, exName) => restTimer.startTimer(secs, exName)}
               onCreateCustomExercise={handleCreateCustomExercise}
               onDeleteCustomExercise={handleDeleteCustomExercise}
+              onSaveRecoveryLog={async (input) => {
+                await upsertRecoveryLog(userId, input)
+                setRecoveryLogs(await fetchRecoveryLogs(userId))
+              }}
+              onStartNewBlock={async (name, startDate) => {
+                await patchProfile({ training_block_name: name, split_start_date: startDate })
+                showToast(`Started ${name}`, 'success')
+              }}
               onGoToRoutines={() => setActiveTab('routines')}
               onSeedSampleData={async () => {
                 await seedSampleData(userId)
@@ -512,6 +530,12 @@ function AuthenticatedApp() {
               customExercises={customExercises}
               unit={unit}
               defaultRestSeconds={defaultRestSeconds}
+              splitStartDate={splitStartDate}
+              trainingBlockName={trainingBlockName}
+              onStartNewBlock={async (name, startDate) => {
+                await patchProfile({ training_block_name: name, split_start_date: startDate })
+                showToast(`Updated block: ${name}`, 'success')
+              }}
               onSaveRoutine={handleSaveRoutine}
               onDuplicateRoutine={async (r) => {
                 await duplicateRoutine(userId, r, routines.length)
@@ -534,7 +558,10 @@ function AuthenticatedApp() {
           {activeTab === 'progress' && (
             <ProgressPage
               sessions={sessions}
+              recoveryLogs={recoveryLogs}
               bodyweightLogs={bodyweightLogs}
+              blockStartDate={splitStartDate}
+              trainingBlockName={trainingBlockName}
               unit={unit}
               onAddBodyweight={async (input) => {
                 await upsertBodyweightLog(userId, input)
@@ -550,6 +577,7 @@ function AuthenticatedApp() {
           {activeTab === 'history' && (
             <HistoryPage
               sessions={sessions}
+              blockStartDate={splitStartDate}
               unit={unit}
               onInlineEditSet={handleInlineEditSet}
               onUpdateSessionNotes={async (session, notes) => {
@@ -571,6 +599,7 @@ function AuthenticatedApp() {
               customExercises={customExercises}
               sessions={sessions}
               bodyweightLogs={bodyweightLogs}
+              recoveryLogs={recoveryLogs}
               onSeedSampleData={async () => {
                 await seedSampleData(userId)
                 await refreshAllCloudData()
