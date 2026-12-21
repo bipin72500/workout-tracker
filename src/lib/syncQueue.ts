@@ -87,3 +87,10 @@ export function removePendingWorkout(userId: string, sessionId: string): void {
     safeSessionSet(`${PENDING_QUEUE_PREFIX}${userId}`, JSON.stringify(next))
   }
 }
+
+export function clearAllUserCaches(userId: string): void {
+  memoryDrafts.delete(userId)
+  memoryQueues.delete(userId)
+  safeSessionRemove(`${ACTIVE_DRAFT_PREFIX}${userId}`)
+  safeSessionRemove(`${PENDING_QUEUE_PREFIX}${userId}`)
+}

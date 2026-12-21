@@ -1167,3 +1167,38 @@ export async function deleteBodyMetric(userId: string, id: string): Promise<void
     .eq('user_id', userId)
   if (error) throw error
 }
+
+/* =====================================================================
+ * RESET ALL PERSONAL USER DATA (keeps account & built-in catalogs intact)
+ * ===================================================================== */
+export async function resetAllUserData(userId: string): Promise<Profile> {
+  const client = requireClient()
+  const todayKey = getLocalDateKey()
+
+  // Delete all personal tables scoped strictly to user_id (FK cascades clear exercise_logs, set_logs, routine_exercises)
+  const results = await Promise.all([
+    client.from('workout_sessions').delete().eq('user_id', userId),
+    client.from('routines').delete().eq('user_id', userId),
+    client.from('custom_exercises').delete().eq('user_id', userId),
+    client.from('custom_foods').delete().eq('user_id', userId),
+    client.from('diet_logs').delete().eq('user_id', userId),
+    client.from('sleep_logs').delete().eq('user_id', userId),
+    client.from('body_metrics').delete().eq('user_id', userId),
+    client.from('bodyweight_logs').delete().eq('user_id', userId),
+    client.from('recovery_logs').delete().eq('user_id', userId),
+  ])
+
+  const failed = results.find((r) => r.error)
+  if (failed?.error) throw failed.error
+
+  // Reset split config and optional diary targets on profile while preserving auth account & preferences
+  return updateProfile(userId, {
+    split_start_date: todayKey,
+    training_block_name: 'Block 1',
+    height_cm: null,
+    daily_calories_target: null,
+    daily_protein_target_g: null,
+    daily_carbs_target_g: null,
+    daily_fats_target_g: null,
+  })
+}

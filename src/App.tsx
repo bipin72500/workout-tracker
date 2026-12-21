@@ -15,6 +15,7 @@ import { getPreviousSetsForExercise } from './lib/progression'
 import { isSupabaseConfigured } from './lib/supabase'
 import {
   clearActiveDraft,
+  clearAllUserCaches,
   enqueuePendingWorkout,
   loadActiveDraft,
   loadPendingSyncQueue,
@@ -50,6 +51,7 @@ import {
   fetchSleepLogs,
   fetchWorkoutSessions,
   reorderRoutines,
+  resetAllUserData,
   saveCompletedWorkoutDraft,
   saveRoutine,
   seedSampleData,
@@ -79,7 +81,7 @@ import type {
 } from './types/database'
 
 function AuthenticatedApp() {
-  const { user, profile, patchProfile } = useAuth()
+  const { user, profile, patchProfile, refreshProfile } = useAuth()
   const { showToast } = useToast()
 
   const userId = user!.id
@@ -688,6 +690,27 @@ function AuthenticatedApp() {
               onClearSampleData={async () => {
                 await clearSampleData(userId)
                 await refreshAllCloudData()
+              }}
+              onResetAllData={async () => {
+                await resetAllUserData(userId)
+                clearAllUserCaches(userId)
+                restTimer.skipTimer()
+                setRoutines([])
+                setCustomExercises([])
+                setCustomFoods([])
+                setSessions([])
+                setDietLogs([])
+                setSleepLogs([])
+                setBodyMetrics([])
+                setBodyweightLogs([])
+                setRecoveryLogs([])
+                setActiveDraft(null)
+                setPendingQueue([])
+                setSummaryModal(null)
+                setDataError(null)
+                setSelectedDate(getLocalDateKey())
+                await refreshProfile()
+                showToast('All personal data cleared — fresh start ready.', 'success', 3200)
               }}
             />
           )}
